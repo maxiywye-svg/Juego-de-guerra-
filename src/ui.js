@@ -56,6 +56,9 @@ export class SettingsAndMenuUI {
     if (!hasSaved && window.__VF_LOW_END__) {
       this.settings.graphics = 'low';
     }
+    if (!hasSaved && !this.game.isTouch) {
+      this.settings.aimAssist = 'off';
+    }
   }
 
   _saveSettings() {
@@ -69,6 +72,7 @@ export class SettingsAndMenuUI {
     if (this.game.player) {
       this.game.player.sensitivity = Number(s.sensitivity) || 1.0;
       this.game.player.invertY = Boolean(s.invertY);
+      this.game.player.adsFire = Boolean(s.adsFire);
       const rawAa = s.aimAssist;
       const aaLvl = (rawAa === 'off' || rawAa === 'medium' || rawAa === 'max') ? rawAa : (rawAa === false ? 'off' : 'max');
       this.game.player.aimAssistLevel = aaLvl;
@@ -117,6 +121,7 @@ export class SettingsAndMenuUI {
     const fps = vfEl('set-fps'); if (fps) fps.checked = Boolean(s.showFps);
     const inv = vfEl('set-invert-y'); if (inv) inv.checked = Boolean(s.invertY);
     const afps = vfEl('set-auto-fps'); if (afps) afps.checked = s.autoFps !== false;
+    const adsF = vfEl('set-ads-fire'); if (adsF) adsF.checked = Boolean(s.adsFire);
     const rawAa = s.aimAssist;
     const aaLvl = (rawAa === 'off' || rawAa === 'medium' || rawAa === 'max') ? rawAa : (rawAa === false ? 'off' : 'max');
     document.querySelectorAll('#settings-screen [data-aim-assist]').forEach((b) => {
@@ -876,6 +881,7 @@ export class SettingsAndMenuUI {
     bindChk('set-fps', 'showFps');
     bindChk('set-invert-y', 'invertY');
     bindChk('set-auto-fps', 'autoFps');
+    bindChk('set-ads-fire', 'adsFire');
 
     const editTouch = vfEl('btn-edit-touch');
     if (editTouch) editTouch.addEventListener('click', () => this.startTouchEditor());
@@ -964,6 +970,14 @@ export class SettingsAndMenuUI {
 
   setTouchGameplayVisible(show) {
     const tc = vfEl('touch-controls');
+    const pcHint = vfEl('pc-controls-hint');
+    const isTouch = this.game ? Boolean(this.game.isTouch) : true;
+    if (!isTouch) {
+      if (tc && !this.hudEditing) tc.hidden = true;
+      if (pcHint) pcHint.hidden = !show;
+      return;
+    }
+    if (pcHint) pcHint.hidden = true;
     if (!tc || this.hudEditing) return;
     tc.hidden = !show;
   }
@@ -1204,7 +1218,10 @@ export class SettingsAndMenuUI {
     holdBtn('btn-touch-reload', () => { if (this.game.player && (this.game.player.downed || this.game.player.isReviving)) return; if (this.game.weapons && this.game.weapons.reload) this.game.weapons.reload(); });
     holdBtn('btn-touch-weapon', () => { if (this.game.player && (this.game.player.downed || this.game.player.isReviving)) return; if (this.game.weapons && this.game.weapons.cycle) this.game.weapons.cycle(1); });
     holdBtn('btn-touch-crouch', () => { if (this.game.player) this.game.player.toggleCrouchTouch(); });
-    holdBtn('btn-touch-grenade', () => { if (this.game.player) this.game.player.throwGrenade(); });
+    holdBtn('btn-touch-grenade',
+      () => { if (this.game.player) this.game.player.startGrenadeCook(); },
+      () => { if (this.game.player) this.game.player.releaseGrenadeCook(); }
+    );
     holdBtn('btn-touch-revive', () => { if (this.game.player) this.game.player.touchReviving = true; }, () => { if (this.game.player) this.game.player.touchReviving = false; });
   }
 

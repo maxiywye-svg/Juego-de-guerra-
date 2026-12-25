@@ -18,7 +18,8 @@ export const VF_DEFAULT_SETTINGS = Object.freeze({
   aimAssist: 'max',
   autoFps: true,
   crosshair: 'tactical',
-  sensitivity: 1.0
+  sensitivity: 1.0,
+  adsFire: false
 });
 
 export function vfEl(id) {

@@ -397,7 +397,13 @@ export class MatchManager {
   pause() {
     if (this.state !== 'playing') return;
     this.state = 'paused';
-    if (this.game.player && this.game.player.clearInputs) this.game.player.clearInputs();
+    if (this.game.player) {
+      if (this.game.player.cancelGrenadeCook) this.game.player.cancelGrenadeCook();
+      if (this.game.player.clearInputs) this.game.player.clearInputs();
+    }
+    if (document.pointerLockElement && document.exitPointerLock) {
+      try { document.exitPointerLock(); } catch { /* ignore */ }
+    }
     if (this.game.ui && this.game.ui.setTouchGameplayVisible) this.game.ui.setTouchGameplayVisible(false);
     if (this.game.ui) this.game.ui.showScreen('pause-screen');
   }
@@ -412,7 +418,13 @@ export class MatchManager {
   endMatch(won) {
     if (this.state === 'gameover') return;
     this.state = 'gameover';
-    if (this.game.player && this.game.player.clearInputs) this.game.player.clearInputs();
+    if (this.game.player) {
+      if (this.game.player.cancelGrenadeCook) this.game.player.cancelGrenadeCook();
+      if (this.game.player.clearInputs) this.game.player.clearInputs();
+    }
+    if (document.pointerLockElement && document.exitPointerLock) {
+      try { document.exitPointerLock(); } catch { /* ignore */ }
+    }
     if (this.game.ui && this.game.ui.setTouchGameplayVisible) this.game.ui.setTouchGameplayVisible(false);
 
     if (this.game.ui) {

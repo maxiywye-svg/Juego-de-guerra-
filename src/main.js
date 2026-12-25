@@ -19,24 +19,6 @@ import { _raySolidBoxesDist } from './physics.js';
 // NUCLEO DEL JUEGO VANGUARD FIELD v3.0 Y BUCLE PRINCIPAL (Offline, 60+ FPS)
 // ============================================================================
 (function bootVanguardField() {
-function isMobileOrTabletDevice() {
-  const ua = navigator.userAgent || '';
-  const hasTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-  const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua);
-  const iPadOs = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
-  const coarseSmall = hasTouch && window.matchMedia && window.matchMedia('(pointer: coarse)').matches && Math.max(window.screen.width, window.screen.height) <= 1366;
-  return mobileUa || iPadOs || (hasTouch && coarseSmall);
-}
-if (!isMobileOrTabletDevice()) {
-  ['loading-screen', 'menu-screen', 'skins-screen', 'loadout-screen', 'hud-root', 'touch-controls', 'game-canvas'].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) el.hidden = true;
-  });
-  const block = document.getElementById('pc-block-screen');
-  if (block) block.hidden = false;
-  return;
-}
-
 const canvas = document.getElementById('game-canvas');
 const _lowEndHint = Boolean(
   (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
@@ -390,7 +372,37 @@ const Game = {
     this.botRespawns.push({ bot, timer: delaySec });
   },
 
-  throwPlayerGrenade(type, isXmas) {
+  getPlayerGrenadeThrowParams() {
+    if (!this.player) return null;
+    camera.getWorldDirection(tmpCamLook);
+    const origin = this.player.getEyePosition();
+    // Right-hand release point: keeps the predictive arc visible as a curve
+    const rLen = Math.hypot(tmpCamLook.x, tmpCamLook.z) || 1;
+    const rightX = -tmpCamLook.z / rLen;
+    const rightZ = tmpCamLook.x / rLen;
+    origin.x += tmpCamLook.x * 0.48 + rightX * 0.24;
+    origin.y += tmpCamLook.y * 0.48 - 0.2;
+    origin.z += tmpCamLook.z * 0.48 + rightZ * 0.24;
+    const dir = { x: tmpCamLook.x, y: Math.min(0.88, tmpCamLook.y + 0.14), z: tmpCamLook.z };
+    return { origin, dir, speed: 17.5 };
+  },
+
+  updatePlayerGrenadePreview() {
+    if (!this.grenades || !this.grenades.updateTrajectoryPreview) return false;
+    const tp = this.getPlayerGrenadeThrowParams();
+    if (!tp) return false;
+    return this.grenades.updateTrajectoryPreview(tp.origin, tp.dir, tp.speed);
+  },
+
+  detonatePlayerHeldGrenade(type, isXmas) {
+    if (!this.player || !this.grenades || !this.grenades.detonateInHand) return false;
+    const tp = this.getPlayerGrenadeThrowParams();
+    const origin = tp ? tp.origin : this.player.getEyePosition();
+    this.grenades.detonateInHand(origin, this.player, type, isXmas);
+    return true;
+  },
+
+  throwPlayerGrenade(type, isXmas, fuseOverride = null) {
     if (!this.player || !this.player.alive || !this.grenades) return false;
     const armory = this.armory;
     const safeType = (type === 'smoke' || type === 'molotov' || type === 'frag')
@@ -400,13 +412,9 @@ const Game = {
       ? isXmas
       : Boolean(safeType === 'frag' && armory && armory.grenadeSkin === 'navidad');
     const safeSkin = (safeType === 'frag' && useXmas) ? 'navidad' : 'default';
-    camera.getWorldDirection(tmpCamLook);
-    const origin = this.player.getEyePosition();
-    origin.x += tmpCamLook.x * 0.48;
-    origin.y += tmpCamLook.y * 0.48 - 0.08;
-    origin.z += tmpCamLook.z * 0.48;
-    const dir = { x: tmpCamLook.x, y: Math.min(0.85, tmpCamLook.y + 0.16), z: tmpCamLook.z };
-    this.grenades.throwGrenade(origin, dir, 17.5, this.player, false, safeType, safeSkin);
+    const tp = this.getPlayerGrenadeThrowParams();
+    if (!tp) return false;
+    this.grenades.throwGrenade(tp.origin, tp.dir, tp.speed, this.player, false, safeType, safeSkin, fuseOverride);
     return true;
   },
 
@@ -1134,6 +1142,57 @@ window.__VF_GAME__ = {
     if (kind === 'stopSlide') { Game.audio.stopSlide(); return true; }
     if (kind === 'land') { Game.audio.playLand(0.75); return true; }
     return false;
+  },
+  get isTouch() { return Boolean(Game.isTouch); },
+  get pointerLocked() { return Boolean(Game.player && Game.player.pointerLocked); },
+  get adsFire() { return Boolean(Game.player && Game.player.adsFire); },
+  setAdsFire(flag) {
+    if (Game.ui && Game.ui.settings) {
+      Game.ui.settings.adsFire = Boolean(flag);
+      if (Game.ui._saveSettings) Game.ui._saveSettings();
+      if (Game.ui._applySettings) Game.ui._applySettings();
+    } else if (Game.player) {
+      Game.player.adsFire = Boolean(flag);
+    }
+    return Boolean(Game.player && Game.player.adsFire);
+  },
+  get adsAlpha() { return Game.weapons ? +(Game.weapons.adsAlpha || 0).toFixed(3) : 0; },
+  get cameraFov() { return +(camera.fov || 75).toFixed(2); },
+  triggerDamageFrom(x, z, amt = 10) {
+    if (!Game.player || !Game.player.body) return false;
+    Game.player.inOwnSafeZone = false;
+    Game.player.spawnProtectionTimer = 0;
+    const py = Game.player.body.position.y;
+    Game.player.damage(amt, { x, y: py, z }, 'HOSTIL', 'VX-47', false);
+    return true;
+  },
+  activeDamageArcs() {
+    if (!Game.hud || !Game.hud._dmgArcPool) return [];
+    return Game.hud._dmgArcPool
+      .filter((s) => s.active)
+      .map((s) => ({ deg: +s.deg.toFixed(1), age: +s.age.toFixed(2), opacity: +(parseFloat(s.el.style.opacity || '0')).toFixed(2) }));
+  },
+  startGrenadeCook() { return Game.player ? Game.player.startGrenadeCook() : false; },
+  releaseGrenadeCook() { return Game.player ? Game.player.releaseGrenadeCook() : false; },
+  get cookState() {
+    const p = Game.player;
+    return p ? {
+      cooking: Boolean(p.isCookingGrenade),
+      fuseLeft: +(p.cookFuseLeft || 0).toFixed(2),
+      fuseMax: p.cookFuseMax || 3.0,
+      grenades: p.grenades
+    } : null;
+  },
+  get trajectoryVisible() {
+    return Boolean(Game.grenades && Game.grenades._trajLine && Game.grenades._trajLine.visible);
+  },
+  activeGrenades() {
+    if (!Game.grenades || !Game.grenades._active) return [];
+    return Game.grenades._active.map((g) => ({
+      type: g.type,
+      fuse: +(g.fuse || 0).toFixed(2),
+      age: +(g.age || 0).toFixed(2)
+    }));
   }
 };
 

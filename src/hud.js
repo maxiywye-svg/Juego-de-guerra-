@@ -53,6 +53,17 @@ export class HUDManager {
     this.reviveBarEl = vfEl('revive-bar');
     this.reviveFillEl = vfEl('revive-fill');
     this.touchReviveBtn = vfEl('btn-touch-revive');
+    this.damageArcsEl = vfEl('damage-arcs');
+    this.cookRingEl = vfEl('grenade-cook-ring');
+    this.cookProgressEl = vfEl('cook-ring-progress');
+    this.cookTimerEl = vfEl('cook-ring-timer');
+    this.pcHintEl = vfEl('pc-controls-hint');
+    this.pcLockNoteEl = vfEl('pc-lock-note');
+    this._cookCircumference = 2 * Math.PI * 19; // r=19 in viewBox 48x48
+
+    // Fixed pool of 8 SVG directional damage arcs (zero combat allocations)
+    this._dmgArcPool = [];
+    this._initDamageArcPool();
 
     this.showFps = true;
     this._radarTimer = 0;
@@ -69,6 +80,47 @@ export class HUDManager {
     this._radarBaseMap = null;
   }
 
+  _initDamageArcPool() {
+    if (!this.damageArcsEl) return;
+    vfClearChildren(this.damageArcsEl);
+    const NS = 'http://www.w3.org/2000/svg';
+    for (let i = 0; i < 8; i++) {
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 160 160');
+      svg.setAttribute('class', 'dmg-arc-slot');
+      svg.style.opacity = '0';
+      const arc = document.createElementNS(NS, 'path');
+      // Tapered curved tactical indicator centered at 12 o'clock (r=66)
+      arc.setAttribute('d', 'M 52 20 A 66 66 0 0 1 108 20');
+      arc.setAttribute('class', 'dmg-arc-stroke');
+      const inner = document.createElementNS(NS, 'path');
+      inner.setAttribute('d', 'M 64 25 A 59 59 0 0 1 96 25');
+      inner.setAttribute('class', 'dmg-arc-inner');
+      svg.appendChild(arc);
+      svg.appendChild(inner);
+      this.damageArcsEl.appendChild(svg);
+      this._dmgArcPool.push({
+        el: svg,
+        active: false,
+        srcX: 0,
+        srcZ: 0,
+        deg: 0,
+        age: 0,
+        duration: 1.0,
+        strength: 1.0
+      });
+    }
+  }
+
+  _resetDamageArcs() {
+    for (let i = 0; i < this._dmgArcPool.length; i++) {
+      const slot = this._dmgArcPool[i];
+      slot.active = false;
+      slot.age = 0;
+      slot.el.style.opacity = '0';
+    }
+  }
+
   setVisible(vis) {
     if (this.root) this.root.hidden = !vis;
     if (!vis && this.scopeEl) this.scopeEl.hidden = true;
@@ -79,7 +131,10 @@ export class HUDManager {
     if (!vis && this.downedBannerEl) this.downedBannerEl.hidden = true;
     if (!vis && this.reviveBarEl) this.reviveBarEl.hidden = true;
     if (!vis && this.touchReviveBtn) this.touchReviveBtn.hidden = true;
+    if (!vis && this.cookRingEl) this.cookRingEl.hidden = true;
+    if (!vis && this.pcHintEl) this.pcHintEl.hidden = true;
     if (!vis) {
+      this._resetDamageArcs();
       const sb = vfEl('spectator-bar'); if (sb) sb.hidden = true;
       const rb = vfEl('round-banner'); if (rb) rb.hidden = true;
     }
@@ -119,24 +174,82 @@ export class HUDManager {
     this._hitTimer = 0.16;
   }
 
-  showDamageArc(fromPos, playerPos, playerYaw) {
-    if (!fromPos || !playerPos) return;
-    const dx = fromPos.x - playerPos.x;
-    const dz = fromPos.z - playerPos.z;
-    const angWorld = Math.atan2(-dx, -dz);
-    let rel = angWorld - playerYaw;
-    while (rel > Math.PI) rel -= Math.PI * 2;
-    while (rel < -Math.PI) rel += Math.PI * 2;
+  _calcDamageAngleDeg(srcX, srcZ, playerPos, playerYaw) {
+    const dx = srcX - playerPos.x;
+    const dz = srcZ - playerPos.z;
+    const fwdX = -Math.sin(playerYaw);
+    const fwdZ = -Math.cos(playerYaw);
+    const rightX = Math.cos(playerYaw);
+    const rightZ = -Math.sin(playerYaw);
+    const fwdDot = dx * fwdX + dz * fwdZ;
+    const rightDot = dx * rightX + dz * rightZ;
+    return Math.atan2(rightDot, fwdDot) * (180 / Math.PI);
+  }
 
-    let id = 'dmg-arc-top';
-    if (Math.abs(rel) > 2.3) id = 'dmg-arc-bottom';
-    else if (rel > 0.75) id = 'dmg-arc-left';
-    else if (rel < -0.75) id = 'dmg-arc-right';
+  showDamageArc(fromPos, playerPos, playerYaw, strength = 1.0) {
+    if (!fromPos || !playerPos || this._dmgArcPool.length === 0) return;
+    const deg = this._calcDamageAngleDeg(fromPos.x, fromPos.z, playerPos, playerYaw);
 
-    const arc = vfEl(id);
-    if (!arc) return;
-    arc.classList.add('is-hit');
-    setTimeout(() => arc.classList.remove('is-hit'), 260);
+    // Refresh existing active slot if within 14 degrees to prevent clutter
+    let slot = null;
+    for (let i = 0; i < this._dmgArcPool.length; i++) {
+      const s = this._dmgArcPool[i];
+      if (!s.active) continue;
+      let diff = Math.abs(deg - s.deg);
+      if (diff > 180) diff = 360 - diff;
+      if (diff < 14) {
+        slot = s;
+        break;
+      }
+    }
+    if (!slot) {
+      let oldest = this._dmgArcPool[0];
+      for (let i = 0; i < this._dmgArcPool.length; i++) {
+        const s = this._dmgArcPool[i];
+        if (!s.active) { slot = s; break; }
+        if (s.age > oldest.age) oldest = s;
+      }
+      if (!slot) slot = oldest;
+    }
+
+    slot.active = true;
+    slot.srcX = fromPos.x;
+    slot.srcZ = fromPos.z;
+    slot.deg = deg;
+    slot.age = 0;
+    slot.duration = 1.0;
+    slot.strength = vfClamp(Number(strength) || 1.0, 0.5, 1.0);
+    slot.el.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+    slot.el.style.opacity = String(slot.strength);
+  }
+
+  _updateDamageArcs(dt, player) {
+    const pPos = player && player.body ? player.body.position : null;
+    const pYaw = player ? (player.yaw || 0) : 0;
+    for (let i = 0; i < this._dmgArcPool.length; i++) {
+      const slot = this._dmgArcPool[i];
+      if (!slot.active) continue;
+      slot.age += dt;
+      if (slot.age >= slot.duration) {
+        slot.active = false;
+        slot.el.style.opacity = '0';
+        continue;
+      }
+      if (pPos) {
+        const deg = this._calcDamageAngleDeg(slot.srcX, slot.srcZ, pPos, pYaw);
+        slot.deg = deg;
+        slot.el.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+      }
+      const fadeIn = 0.06;
+      let alpha;
+      if (slot.age < fadeIn) {
+        alpha = slot.age / fadeIn;
+      } else {
+        const t = (slot.age - fadeIn) / (slot.duration - fadeIn);
+        alpha = Math.pow(Math.max(0, 1 - t), 1.45);
+      }
+      slot.el.style.opacity = (alpha * slot.strength).toFixed(3);
+    }
   }
 
   showKillstreakBanner(streak) {
@@ -392,6 +505,41 @@ export class HUDManager {
           }
         }
       }
+      if (this.cookRingEl) {
+        const showCook = Boolean(player.alive && player.isCookingGrenade);
+        if (hc.hideCook !== !showCook) {
+          hc.hideCook = !showCook;
+          this.cookRingEl.hidden = !showCook;
+        }
+        if (showCook) {
+          const maxF = Math.max(0.1, Number(player.cookFuseMax) || 3.0);
+          const leftF = Math.max(0, Number(player.cookFuseLeft) || 0);
+          const cRatio = vfClamp(leftF / maxF, 0, 1);
+          const dashOff = (1 - cRatio) * this._cookCircumference;
+          const dashKey = Math.round(dashOff * 10);
+          if (this.cookProgressEl && hc.dashKey !== dashKey) {
+            hc.dashKey = dashKey;
+            this.cookProgressEl.style.strokeDashoffset = dashOff.toFixed(2);
+          }
+          const cTxt = `${leftF.toFixed(1)}s`;
+          if (this.cookTimerEl && hc.cTxt !== cTxt) {
+            hc.cTxt = cTxt;
+            this.cookTimerEl.textContent = cTxt;
+          }
+          const isWarn = leftF <= 1.6 && leftF > 0.9;
+          const isDanger = leftF <= 0.9;
+          if (hc.cookWarn !== isWarn) { hc.cookWarn = isWarn; this.cookRingEl.classList.toggle('is-warn', isWarn); }
+          if (hc.cookDanger !== isDanger) { hc.cookDanger = isDanger; this.cookRingEl.classList.toggle('is-danger', isDanger); }
+        }
+      }
+      if (this.pcLockNoteEl && !this.game.isTouch) {
+        const lockTxt = player.pointerLocked ? 'RATÓN BLOQUEADO (ESC PAUSA)' : 'CLIC PARA APUNTAR';
+        if (hc.lockTxt !== lockTxt) {
+          hc.lockTxt = lockTxt;
+          this.pcLockNoteEl.textContent = lockTxt;
+        }
+      }
+      this._updateDamageArcs(safeDt, player);
     }
 
     if (weapons) {

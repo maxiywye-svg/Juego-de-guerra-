@@ -69,6 +69,12 @@ export class PlayerController {
     // Settings
     this.sensitivity = 1.0;
     this.invertY = false;
+    this.adsFire = false;
+    this.isCookingGrenade = false;
+    this.cookFuseMax = 3.0;
+    this.cookFuseLeft = 0;
+    this.cookType = 'frag';
+    this.cookIsXmas = false;
     this.aimAssistLevel = 'max';
     this.aimAssist = true;
     this._aaActive = false;
@@ -127,7 +133,7 @@ export class PlayerController {
       } else if (e.code === 'KeyR') {
         this.game.weapons && this.game.weapons.reload && this.game.weapons.reload();
       } else if (e.code === 'KeyG') {
-        this.throwGrenade();
+        if (!e.repeat) this.startGrenadeCook();
       } else if (e.code === 'KeyQ') {
         this.game.weapons && this.game.weapons.switchPrev && this.game.weapons.switchPrev();
       } else if (e.code === 'KeyF') {
@@ -147,6 +153,9 @@ export class PlayerController {
 
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+      if (e.code === 'KeyG') {
+        this.releaseGrenadeCook();
+      }
       if (e.code === 'Tab' && this.game.hud) {
         this.game.hud.setScoreboardVisible(false);
       }
@@ -159,8 +168,8 @@ export class PlayerController {
 
     window.addEventListener('mousedown', (e) => {
       if (!this.game.match || this.game.match.state !== 'playing') return;
-      if (e.target && e.target.closest && (e.target.closest('#btn-pause-hud') || e.target.closest('.screen-overlay'))) return;
-      if (!this.pointerLocked && this.game.canvas && this.game.canvas.requestPointerLock && !('ontouchstart' in window)) {
+      if (e.target && e.target.closest && e.target.closest('#btn-pause-hud, #btn-fullscreen-hud, #btn-hud-admin, #admin-panel, #hud-weapon-slots, #hud-grenade-row, #spectator-bar, #touch-controls, .screen-overlay')) return;
+      if (!this.pointerLocked && this.game.canvas && this.game.canvas.requestPointerLock && !this.game.isTouch) {
         try { this.game.canvas.requestPointerLock(); } catch { /* ignore */ }
       }
       if (e.button === 0) this.firing = true;
@@ -184,7 +193,7 @@ export class PlayerController {
 
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.game.canvas;
-      if (!this.pointerLocked && this.game.match && this.game.match.state === 'playing' && !('ontouchstart' in window)) {
+      if (!this.pointerLocked && this.game.match && this.game.match.state === 'playing' && !this.game.isTouch) {
         // Keep game running smoothly; user can click canvas to re-lock or press ESC to pause
       }
     });
@@ -266,6 +275,68 @@ export class PlayerController {
     return next;
   }
 
+  startGrenadeCook() {
+    if (!this.alive || this.downed || this.isReviving || this.isCookingGrenade || this.grenadeCooldown > 0) return false;
+    if (!this.game.match || this.game.match.state !== 'playing') return false;
+    const inf = Boolean(this.game && this.game.adminState && this.game.adminState.infiniteAmmo);
+    if (!inf && this.grenades <= 0) return false;
+    const armory = this.game && this.game.armory;
+    this.cookType = (armory && armory.equippedGrenade) || 'frag';
+    this.cookIsXmas = Boolean(this.cookType === 'frag' && armory && armory.grenadeSkin === 'navidad');
+    this.isCookingGrenade = true;
+    this.cookFuseMax = 3.0;
+    this.cookFuseLeft = 3.0;
+    this.firing = false;
+    this.touchFiring = false;
+    this.aiming = false;
+    this.touchAiming = false;
+    if (this.game.audio && typeof this.game.audio.playGrenadePin === 'function') {
+      this.game.audio.playGrenadePin();
+    }
+    if (this.game.weapons && typeof this.game.weapons.setCookingGrenade === 'function') {
+      this.game.weapons.setCookingGrenade(true, this.cookType, this.cookIsXmas);
+    }
+    if (this.game.updatePlayerGrenadePreview) {
+      this.game.updatePlayerGrenadePreview();
+    }
+    return true;
+  }
+
+  releaseGrenadeCook() {
+    if (!this.isCookingGrenade) return false;
+    const remFuse = Math.max(0.05, this.cookFuseLeft);
+    const type = this.cookType;
+    const isXmas = this.cookIsXmas;
+    this.isCookingGrenade = false;
+    this.cookFuseLeft = 0;
+    if (this.game.grenades && typeof this.game.grenades.hideTrajectoryPreview === 'function') {
+      this.game.grenades.hideTrajectoryPreview();
+    }
+    if (this.game.weapons) {
+      if (typeof this.game.weapons.setCookingGrenade === 'function') this.game.weapons.setCookingGrenade(false);
+      if (typeof this.game.weapons.triggerCookReleaseAnim === 'function') this.game.weapons.triggerCookReleaseAnim();
+    }
+    const inf = Boolean(this.game && this.game.adminState && this.game.adminState.infiniteAmmo);
+    if (!inf && this.grenades > 0) this.grenades -= 1;
+    this.grenadeCooldown = 0.55;
+    if (this.game.throwPlayerGrenade) {
+      return Boolean(this.game.throwPlayerGrenade(type, isXmas, remFuse));
+    }
+    return false;
+  }
+
+  cancelGrenadeCook() {
+    if (!this.isCookingGrenade && this.cookFuseLeft === 0) return;
+    this.isCookingGrenade = false;
+    this.cookFuseLeft = 0;
+    if (this.game.grenades && typeof this.game.grenades.hideTrajectoryPreview === 'function') {
+      this.game.grenades.hideTrajectoryPreview();
+    }
+    if (this.game.weapons && typeof this.game.weapons.setCookingGrenade === 'function') {
+      this.game.weapons.setCookingGrenade(false);
+    }
+  }
+
   throwGrenade() {
     if (!this.alive || this.downed || this.isReviving || this.grenadeCooldown > 0) return false;
     const inf = Boolean(this.game && this.game.adminState && this.game.adminState.infiniteAmmo);
@@ -322,6 +393,7 @@ export class PlayerController {
   }
 
   clearInputs() {
+    this.cancelGrenadeCook();
     this.firing = false;
     this.aiming = false;
     this.touchFiring = false;
@@ -435,11 +507,14 @@ export class PlayerController {
   }
 
   isFiring() {
-    return this.alive && !this.downed && !this.isReviving && (this.firing || this.touchFiring);
+    return this.alive && !this.downed && !this.isReviving && !this.isCookingGrenade && (this.firing || this.touchFiring);
   }
 
   isAiming() {
-    return this.alive && !this.downed && !this.isReviving && (this.aiming || this.touchAiming);
+    if (!this.alive || this.downed || this.isReviving || this.isCookingGrenade) return false;
+    const firingNow = this.firing || this.touchFiring;
+    if (this.adsFire && firingNow) return true;
+    return this.aiming || this.touchAiming;
   }
 
   heal(amount) {
@@ -657,6 +732,24 @@ export class PlayerController {
     if (this.game.match && (this.game.match.state === 'loadout' || this.game.match.state === 'countdown')) {
       this.syncCamera();
       return;
+    }
+
+    // Grenade Cooking timer & live 3D trajectory preview
+    if (this.alive && !this.downed && this.isCookingGrenade) {
+      this.cookFuseLeft -= safeDt;
+      if (this.cookFuseLeft <= 0) {
+        const type = this.cookType;
+        const isXmas = this.cookIsXmas;
+        this.cancelGrenadeCook();
+        const inf = Boolean(this.game && this.game.adminState && this.game.adminState.infiniteAmmo);
+        if (!inf && this.grenades > 0) this.grenades -= 1;
+        this.grenadeCooldown = 0.85;
+        if (this.game.detonatePlayerHeldGrenade) {
+          this.game.detonatePlayerHeldGrenade(type, isXmas);
+        }
+      } else if (this.game.updatePlayerGrenadePreview) {
+        this.game.updatePlayerGrenadePreview();
+      }
     }
 
     if (!this.alive) {

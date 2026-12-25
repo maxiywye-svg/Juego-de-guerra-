@@ -2501,9 +2501,40 @@ export class WeaponSystem {
     if (this._fpsThrowGroup) this._fpsThrowGroup.visible = true;
   }
 
+  setCookingGrenade(active, type = 'frag', isXmas = false) {
+    this._cookingGrenade = Boolean(active);
+    if (this._cookingGrenade) {
+      this._ensureThrowModels();
+      const key = type === 'smoke' ? 'smoke' : (type === 'molotov' ? 'molotov' : (isXmas ? 'frag_xmas' : 'frag'));
+      this._activeThrowKey = key;
+      this._throwTimer = 0;
+      this._throwReleased = false;
+      this._throwCallback = null;
+      this._inspectTimer = 0;
+      if (this._fpsThrowModels) {
+        Object.entries(this._fpsThrowModels).forEach(([k, m]) => {
+          m.visible = k === key;
+          if (m.visible && m.userData && m.userData.setArmed) m.userData.setArmed(1);
+        });
+      }
+      if (this._fpsThrowGroup) this._fpsThrowGroup.visible = true;
+    } else if (this._throwTimer <= 0 && this._fpsThrowGroup) {
+      this._fpsThrowGroup.visible = false;
+    }
+  }
+
+  triggerCookReleaseAnim() {
+    this._cookingGrenade = false;
+    this._throwDuration = 0.56;
+    this._throwTimer = 0.24;
+    this._throwReleased = true;
+    this._throwCallback = null;
+    if (this._fpsThrowGroup) this._fpsThrowGroup.visible = true;
+  }
+
   tryFire() {
     if (this.game && this.game.match && (this.game.match.isCountdown || String(this.game.match.state || '').toUpperCase() !== 'PLAYING')) return false;
-    if (this.reloading || this.cooldown > 0 || this._throwTimer > 0.14) return false;
+    if (this.reloading || this.cooldown > 0 || this._cookingGrenade || this._throwTimer > 0.14) return false;
     const adm = (this.game && this.game.adminState) || {};
     if (!adm.infiniteAmmo && this.ammo[this.activeIdx] <= 0) {
       this.reload();
@@ -2940,9 +2971,24 @@ export class WeaponSystem {
       }
     }
 
-    // Animacion FPS de lanzamiento de granada / humo / molotov
+    // Animacion FPS de lanzamiento / cooking de granada / humo / molotov
     let wantThrowDrop = 0;
-    if (this._throwTimer > 0) {
+    if (this._cookingGrenade) {
+      wantThrowDrop = 0.22;
+      if (this._fpsThrowGroup) {
+        this._fpsThrowGroup.visible = true;
+        const p = this.game && this.game.player;
+        const urgent = (p && p.cookFuseLeft > 0 && p.cookFuseLeft < 1.0) ? (1.0 - p.cookFuseLeft) : 0;
+        const jitter = urgent * 0.008 * Math.sin((this.game.elapsedTime || 0) * 44);
+        this._fpsThrowGroup.position.set(0.11 + jitter, -0.09 + Math.abs(jitter) * 0.5, -0.31);
+        this._fpsThrowGroup.rotation.set(-0.32, 0.24, -0.18 + jitter * 4);
+        const activeM = this._fpsThrowModels && this._fpsThrowModels[this._activeThrowKey];
+        if (activeM) {
+          activeM.visible = true;
+          if (activeM.userData && activeM.userData.update) activeM.userData.update(this.game.elapsedTime || 0);
+        }
+      }
+    } else if (this._throwTimer > 0) {
       this._throwTimer = Math.max(0, this._throwTimer - dt);
       const tp = 1 - this._throwTimer / this._throwDuration;
       wantThrowDrop = Math.sin(tp * Math.PI) * 0.24;

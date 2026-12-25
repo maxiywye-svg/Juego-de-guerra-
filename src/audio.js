@@ -1188,6 +1188,14 @@ export class SoundEngine {
     this._toneAt(now + 0.045, 760, 0.032, 0.075, 'square', 460, 0.06, 0.001);
   }
 
+  playGrenadePin() {
+    if (!this._ready(true)) return;
+    const now = this.ctx.currentTime;
+    // Crisp metallic safety-pin pull click
+    this._toneAt(now, 2250, 0.032, 0.11, 'triangle', 1520, 0.06, 0.001);
+    this._noiseBurst(this.noiseBuf, now + 0.012, 0.028, 'highpass', 3400, 2.0, 0.09, 0.06, 2100, 0.001);
+  }
+
   playGrenadeThrow() {
     if (!this._ready(true)) return;
     const now = this.ctx.currentTime;

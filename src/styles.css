@@ -992,32 +992,6 @@ input[type="range"] {
   border-radius: 5px;
 }
 
-/* PC-Only Access Gate */
-.pc-block-screen {
-  z-index: 9999;
-  background: radial-gradient(circle at 50% 35%, #273123 0%, #10140f 75%);
-}
-
-.pc-block-card {
-  max-width: 480px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-.pc-block-icon {
-  width: 68px;
-  height: 68px;
-}
-
-.pc-block-hint {
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--vf-amber-400);
-}
-
 /* Stats Grid (Game Over) */
 .stats-grid {
   display: grid;
@@ -1458,33 +1432,124 @@ input[type="range"] {
 #hitmarker.is-head span { background: var(--vf-amber-400); }
 #hitmarker.is-kill span { background: var(--vf-danger); height: 3px; }
 
-/* Damage Directional Arcs */
+/* Damage Directional Arcs (360° Pooled SVG) */
 #damage-arcs {
   position: fixed;
   top: 50%;
   left: 50%;
-  width: 140px;
-  height: 140px;
+  width: 168px;
+  height: 168px;
   transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 16;
+}
+
+.dmg-arc-slot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: center center;
+  will-change: transform, opacity;
   pointer-events: none;
 }
 
-.dmg-arc {
-  position: absolute;
-  width: 36px;
-  height: 6px;
-  border-radius: 99px;
-  background: rgba(239, 99, 81, 0.92);
-  box-shadow: 0 0 12px rgba(239, 99, 81, 0.75);
-  opacity: 0;
-  transition: opacity 0.25s ease-out;
+.dmg-arc-stroke {
+  fill: none;
+  stroke: rgba(196, 52, 46, 0.90);
+  stroke-width: 7;
+  stroke-linecap: round;
 }
 
-.dmg-arc.is-hit { opacity: 1; }
-.dmg-top { top: 0; left: 52px; }
-.dmg-bottom { bottom: 0; left: 52px; }
-.dmg-left { left: -14px; top: 67px; transform: rotate(90deg); }
-.dmg-right { right: -14px; top: 67px; transform: rotate(90deg); }
+.dmg-arc-inner {
+  fill: none;
+  stroke: rgba(235, 118, 96, 0.55);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* Grenade Cook Circular Fuse Ring */
+#grenade-cook-ring {
+  position: fixed;
+  top: calc(50% + 56px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 50px;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 18;
+}
+#grenade-cook-ring[hidden] { display: none; }
+
+.cook-svg {
+  width: 50px;
+  height: 50px;
+  transform: rotate(-90deg);
+}
+
+.cook-track {
+  fill: rgba(18, 22, 16, 0.58);
+  stroke: rgba(229, 216, 184, 0.22);
+  stroke-width: 3.5;
+}
+
+.cook-progress {
+  fill: none;
+  stroke: #d8ccb4;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 119.38;
+  stroke-dashoffset: 0;
+  transition: stroke 0.14s ease;
+}
+
+#grenade-cook-ring.is-warn .cook-progress {
+  stroke: #d99f3c;
+}
+
+#grenade-cook-ring.is-danger .cook-progress {
+  stroke: #c84038;
+}
+
+#cook-ring-timer {
+  position: absolute;
+  font-family: var(--vf-font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #e8dec6;
+  letter-spacing: 0.02em;
+}
+
+#grenade-cook-ring.is-danger #cook-ring-timer {
+  color: #f3b2ac;
+}
+
+/* Subtle PC Keybind Bar */
+#pc-controls-hint {
+  position: fixed;
+  bottom: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 6px;
+  background: rgba(16, 20, 15, 0.56);
+  border: 1px solid rgba(229, 216, 184, 0.14);
+  font-family: var(--vf-font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  color: rgba(229, 216, 184, 0.78);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 14;
+}
+#pc-controls-hint[hidden] { display: none; }
+#pc-lock-note {
+  color: var(--vf-amber-400);
+  font-weight: 700;
+}
 
 /* Countdown & Death Overlays */
 #countdown-overlay {

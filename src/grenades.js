@@ -32,6 +32,141 @@ export class GrenadeSystem {
     this._fireConeGeo = new THREE.ConeGeometry(0.36, 1.15, 6);
     this._fireConeOuterMat = new THREE.MeshBasicMaterial({ color: 0xff5e14, transparent: true, opacity: 0.78, depthWrite: false });
     this._fireConeInnerMat = new THREE.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0.88, depthWrite: false });
+
+    // Reusable zero-GC 3D grenade trajectory preview
+    this._trajMaxPts = 32;
+    this._trajPositions = new Float32Array(this._trajMaxPts * 3);
+    this._trajLine = null;
+    this._trajRing = null;
+  }
+
+  _ensureTrajectoryVisual() {
+    if (this._trajLine) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this._trajPositions, 3));
+    geo.setDrawRange(0, 0);
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xd8ccb4,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false
+    });
+    this._trajLine = new THREE.Line(geo, mat);
+    this._trajLine.frustumCulled = false;
+    this._trajLine.visible = false;
+    this._trajLine.renderOrder = 4;
+
+    const ringGeo = new THREE.RingGeometry(0.18, 0.31, 24);
+    ringGeo.rotateX(-Math.PI * 0.5);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xd8b46a,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    this._trajRing = new THREE.Mesh(ringGeo, ringMat);
+    this._trajRing.visible = false;
+    this._trajRing.renderOrder = 4;
+
+    this.game.scene.add(this._trajLine);
+    this.game.scene.add(this._trajRing);
+  }
+
+  updateTrajectoryPreview(origin, dir, speed = 17.5) {
+    if (!origin || !dir) return false;
+    this._ensureTrajectoryVisual();
+    const ox = origin.x !== undefined ? origin.x : origin[0];
+    const oy = origin.y !== undefined ? origin.y : origin[1];
+    const oz = origin.z !== undefined ? origin.z : origin[2];
+    const dx = dir.x !== undefined ? dir.x : dir[0];
+    const dy = dir.y !== undefined ? dir.y : dir[1];
+    const dz = dir.z !== undefined ? dir.z : dir[2];
+    const dLen = Math.hypot(dx, dy, dz) || 1;
+
+    let px = ox, py = oy, pz = oz;
+    let vx = (dx / dLen) * speed;
+    let vy = (dy / dLen) * speed + 3.2;
+    let vz = (dz / dLen) * speed;
+
+    const mapRef = this.game.map;
+    const solidBoxes = mapRef ? mapRef.solidBoxes : null;
+    const stepDt = 0.055;
+    const pos = this._trajPositions;
+    let count = 0;
+    pos[count * 3] = px; pos[count * 3 + 1] = py; pos[count * 3 + 2] = pz;
+    count++;
+
+    let hitX = px, hitY = py, hitZ = pz;
+    for (let i = 1; i < this._trajMaxPts; i++) {
+      vy += this.gravity * stepDt;
+      const nx = px + vx * stepDt;
+      const ny = py + vy * stepDt;
+      const nz = pz + vz * stepDt;
+
+      // Check solid wall ray segment
+      if (solidBoxes) {
+        const sdx = nx - px, sdy = ny - py, sdz = nz - pz;
+        const segLen = Math.hypot(sdx, sdy, sdz);
+        if (segLen > 0.001) {
+          const hitD = _raySolidBoxesDist(px, py, pz, sdx / segLen, sdy / segLen, sdz / segLen, segLen, solidBoxes);
+          if (hitD < segLen) {
+            const t = Math.max(0, hitD / segLen);
+            hitX = px + sdx * t;
+            hitY = py + sdy * t;
+            hitZ = pz + sdz * t;
+            pos[count * 3] = hitX; pos[count * 3 + 1] = hitY; pos[count * 3 + 2] = hitZ;
+            count++;
+            break;
+          }
+        }
+      }
+
+      // Check ground / ramp surface
+      const gy = (mapRef && mapRef.getGroundHeight) ? mapRef.getGroundHeight(nx, nz, Math.max(py, ny) + 0.3) : 0;
+      if (ny <= gy + this.radius) {
+        const denom = py - ny;
+        const t = denom > 0.001 ? Math.max(0, Math.min(1, (py - (gy + this.radius)) / denom)) : 1;
+        hitX = px + (nx - px) * t;
+        hitY = gy + 0.04;
+        hitZ = pz + (nz - pz) * t;
+        pos[count * 3] = hitX; pos[count * 3 + 1] = hitY; pos[count * 3 + 2] = hitZ;
+        count++;
+        break;
+      }
+
+      px = nx; py = ny; pz = nz;
+      hitX = px; hitY = py; hitZ = pz;
+      pos[count * 3] = px; pos[count * 3 + 1] = py; pos[count * 3 + 2] = pz;
+      count++;
+    }
+
+    const geo = this._trajLine.geometry;
+    geo.setDrawRange(0, count);
+    geo.attributes.position.needsUpdate = true;
+    this._trajLine.visible = count >= 2;
+    this._trajRing.position.set(hitX, hitY + 0.03, hitZ);
+    this._trajRing.visible = count >= 2;
+    return true;
+  }
+
+  hideTrajectoryPreview() {
+    if (this._trajLine) this._trajLine.visible = false;
+    if (this._trajRing) this._trajRing.visible = false;
+  }
+
+  detonateInHand(origin, owner, type = 'frag', isXmas = false) {
+    if (!origin) return;
+    const safeType = (type === 'smoke' || type === 'molotov') ? type : 'frag';
+    const gObj = {
+      type: safeType,
+      isXmas: Boolean(safeType === 'frag' && isXmas),
+      pos: new THREE.Vector3(origin.x, origin.y, origin.z),
+      owner,
+      isRemote: false,
+      inHand: true
+    };
+    this._detonate(gObj);
   }
 
   get count() {
@@ -68,7 +203,7 @@ export class GrenadeSystem {
     if (this._pools[key]) this._pools[key].push(mesh);
   }
 
-  throwGrenade(origin, dir, speed = 17, owner = null, isRemote = false, type = 'frag', grenadeSkin = 'default') {
+  throwGrenade(origin, dir, speed = 17, owner = null, isRemote = false, type = 'frag', grenadeSkin = 'default', fuseOverride = null) {
     if (!origin || !dir) return null;
     const safeType = (type === 'smoke' || type === 'molotov') ? type : 'frag';
     const isXmas = safeType === 'frag' && grenadeSkin === 'navidad';
@@ -83,7 +218,9 @@ export class GrenadeSystem {
     const dz = dir.z !== undefined ? dir.z : dir[2];
     const dLen = Math.hypot(dx, dy, dz) || 1;
 
-    const fuse = safeType === 'smoke' ? 1.45 : (safeType === 'molotov' ? 2.8 : this.fuseTime);
+    const fuse = (typeof fuseOverride === 'number' && Number.isFinite(fuseOverride))
+      ? Math.max(0.05, fuseOverride)
+      : (safeType === 'smoke' ? 1.45 : (safeType === 'molotov' ? 2.8 : this.fuseTime));
     const gObj = {
       type: safeType,
       isXmas,
@@ -208,12 +345,21 @@ export class GrenadeSystem {
 
   _detonate(gObj) {
     const pos = gObj.pos;
+    const player = this.game.player;
     if (gObj.type === 'smoke') {
       this._spawnSmokeZone(pos);
+      if (gObj.inHand && gObj.owner === player && player && player.alive) {
+        if (typeof player.addCameraShake === 'function') player.addCameraShake(0.45);
+        if (typeof player.damage === 'function') player.damage(15, pos, 'Granada Humo', 'HUMO', false);
+      }
       return;
     }
     if (gObj.type === 'molotov') {
       this._spawnFireZone(pos, gObj.owner);
+      if (gObj.inHand && gObj.owner === player && player && player.alive) {
+        if (typeof player.addCameraShake === 'function') player.addCameraShake(0.45);
+        if (typeof player.damage === 'function') player.damage(35, pos, 'Molotov', 'FUEGO', false);
+      }
       return;
     }
 
@@ -240,7 +386,6 @@ export class GrenadeSystem {
       return Math.round(this.maxDamage * (1 - dist / rMax));
     };
 
-    const player = this.game.player;
     if (player && player.body) {
       const pPos = player.body.position;
       const pDist = Math.hypot(pPos.x - pos.x, pPos.y - pos.y, pPos.z - pos.z);
@@ -249,8 +394,13 @@ export class GrenadeSystem {
         if (shake > 0.02) player.addCameraShake(shake);
       }
       if (player.alive && !gObj.isRemote) {
-        const pDmg = calcDamage(pPos.x, pPos.y, pPos.z);
-        const applied = gObj.owner === player ? Math.round(pDmg * 0.5) : pDmg;
+        let applied;
+        if (gObj.inHand && gObj.owner === player) {
+          applied = Math.round(this.maxDamage * 0.80);
+        } else {
+          const pDmg = calcDamage(pPos.x, pPos.y, pPos.z);
+          applied = gObj.owner === player ? Math.round(pDmg * 0.5) : pDmg;
+        }
         if (applied > 0 && typeof player.damage === 'function') {
           player.damage(applied, pos, gObj.isXmas ? 'Granada Navidad' : 'Granada', gObj.isXmas ? 'HIELO' : 'FRAG', false);
         }
@@ -510,6 +660,7 @@ export class GrenadeSystem {
   }
 
   clear() {
+    this.hideTrajectoryPreview();
     for (let i = 0; i < this._active.length; i++) {
       this._releaseMesh(this._active[i].mesh);
     }
