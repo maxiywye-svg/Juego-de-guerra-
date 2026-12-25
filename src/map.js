@@ -634,23 +634,59 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
     const forceSolidDoorOrGlass = (matName === 'wood_door' || matName === 'glass_tint') && minY < 2.2 && maxY > 0.45 && !isPerim && !isGroundPlane;
 
     if (typeIdx === 1 && !isPerim) {
+      const rampBaseY = py - sy * 0.5;
       ramps.push({
         cx: px, cz: pz, w: sx, h: sy, d: sz,
-        ry, baseY: py - sy * 0.5,
+        ry, baseY: rampBaseY,
         cos: Math.cos(-ry), sin: Math.sin(-ry),
         minX, maxX, minZ, maxZ, maxY
       });
+      // Stepped solid slices prevent walking/shooting through the sides or back of ramps/stairs
+      const steps = Math.max(4, Math.min(14, Math.ceil(sy / 0.30)));
+      const sliceD = sz / steps;
+      const absC = Math.abs(Math.cos(ry));
+      const absS = Math.abs(Math.sin(ry));
+      const hx = (sx * absC + sliceD * absS) * 0.5;
+      const hz = (sx * absS + sliceD * absC) * 0.5;
+      for (let k = 0; k < steps; k++) {
+        const lzCenter = (sz * 0.5) - ((k + 0.5) / steps) * sz;
+        const wx = px + lzCenter * Math.sin(ry);
+        const wz = pz + lzCenter * Math.cos(ry);
+        const sliceTopY = rampBaseY + sy * ((k + 0.85) / steps);
+        solidBoxes.push({
+          minX: wx - hx, maxX: wx + hx,
+          minY: rampBaseY, maxY: sliceTopY,
+          minZ: wz - hz, maxZ: wz + hz,
+          isRamp: false,
+          isRampSlice: true,
+          isRoof: false
+        });
+      }
     } else if (isWalk && !isPerim) {
       walkableFloors.push({ minX, maxX, minZ, maxZ, topY: maxY, botY: minY });
     }
 
     // Solid colliders (walls, crates, pillars, vehicles, player-height doors/glass; skip ramps & flat ground planes)
+    const isRoofCollider = isRoof && sy <= 2.6 && minY >= 3.2;
     if ((isCol || forceSolidDoorOrGlass) && typeIdx !== 1 && !isGroundPlane) {
       solidBoxes.push({
         minX, maxX, minY, maxY, minZ, maxZ,
         isRamp: false,
-        isRoof: isRoof && sy <= 2.6 && minY >= 3.2
+        isRoof: isRoofCollider
       });
+      // Ensure top of every solid non-roof box (stairs, bleachers, platforms, blocks) is walkable
+      if (!isWalk && !isPerim && !isRoofCollider && maxY > 0.05 && (maxX - minX) >= 0.35 && (maxZ - minZ) >= 0.35) {
+        walkableFloors.push({ minX, maxX, minZ, maxZ, topY: maxY, botY: minY });
+      }
+    } else if (
+      !isCol && !isWalk && !isPerim && !isGroundPlane && typeIdx === 0 &&
+      !isDecal && !isSign && !isLamp && !isGlass &&
+      matName !== 'foliage' && matName !== 'rug_desert' &&
+      sy <= 0.55 && maxY > 0.12 && maxY <= 4.5 &&
+      (maxX - minX) >= 0.45 && (maxZ - minZ) >= 0.45
+    ) {
+      // Low decorative step/seat trims should still be walkable
+      walkableFloors.push({ minX, maxX, minZ, maxZ, topY: maxY, botY: minY });
     }
   }
   baseBoxGeo.dispose();
@@ -715,11 +751,11 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
   }
   for (let i = 0; i < walkableFloors.length; i++) {
     const wf = walkableFloors[i];
-    _insertToGrid(_floorGrid, wf.minX, wf.maxX, wf.minZ, wf.maxZ, wf);
+    _insertToGrid(_floorGrid, wf.minX - 0.4, wf.maxX + 0.4, wf.minZ - 0.4, wf.maxZ + 0.4, wf);
   }
   for (let i = 0; i < ramps.length; i++) {
     const rp = ramps[i];
-    _insertToGrid(_rampGrid, rp.minX, rp.maxX, rp.minZ, rp.maxZ, rp);
+    _insertToGrid(_rampGrid, rp.minX - 0.4, rp.maxX + 0.4, rp.minZ - 0.4, rp.maxZ + 0.4, rp);
   }
 
   const _seenStamp = new WeakMap();

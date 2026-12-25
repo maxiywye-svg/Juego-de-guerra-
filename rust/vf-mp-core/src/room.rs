@@ -13,6 +13,7 @@ pub const BLEEDOUT_MS: u32 = 8000;
 pub const RESPAWN_DELAY_MS: u32 = 3000;
 pub const ROUND_END_MS: u32 = 3500;
 pub const SNAPSHOT_INTERVAL_MS: u32 = 66; // ~15 Hz
+pub const CHAT_COOLDOWN_MS: u32 = 800;
 
 // Modes
 pub const MODE_FFA: u8 = 0;
@@ -59,6 +60,7 @@ pub struct Player {
     pub last_seq: u16,
     pub last_move_ms: u32,
     pub last_shot_ms: u32,
+    pub last_chat_ms: u32,
     pub shotgun_burst_hits: u8,
     pub bleedout_end_ms: u32,
     pub respawn_at_ms: u32,
@@ -94,6 +96,7 @@ impl Player {
             last_seq: 0,
             last_move_ms: 0,
             last_shot_ms: 0,
+            last_chat_ms: 0,
             shotgun_burst_hits: 0,
             bleedout_end_ms: 0,
             respawn_at_ms: 0,
@@ -259,6 +262,7 @@ impl Room {
             OP_RESPAWN_REQ => self.on_respawn_req(pid, now_ms, out),
             OP_PING => self.on_ping(pid, data, now_ms, out),
             OP_LOADOUT => self.on_loadout(pid, data),
+            OP_CHAT => self.on_chat(pid, data, now_ms, out),
             _ => out.push_envelope(TARGET_UNICAST, pid, &[OP_ERROR, ERR_BAD_PACKET]),
         }
     }
@@ -500,6 +504,33 @@ impl Room {
         p.secondary_weapon = lo.secondary;
         p.skin_id = lo.skin_id;
         p.grenade_type = lo.grenade_type;
+    }
+
+    fn on_chat(&mut self, pid: u8, data: &[u8], now_ms: u32, out: &mut OutWriter<'_>) {
+        let Some((msg_len, msg_bytes)) = decode_chat(data) else {
+            out.push_envelope(TARGET_UNICAST, pid, &[OP_ERROR, ERR_BAD_PACKET]);
+            return;
+        };
+        let p = &mut self.players[pid as usize];
+        if p.last_chat_ms != 0 && now_ms.wrapping_sub(p.last_chat_ms) < CHAT_COOLDOWN_MS {
+            out.push_envelope(TARGET_UNICAST, pid, &[OP_ERROR, ERR_RATE_LIMITED]);
+            return;
+        }
+        p.last_chat_ms = now_ms;
+        let name_len = (p.name_len as usize).min(MAX_NAME_LEN);
+        let mut pkt = [0u8; 5 + MAX_NAME_LEN + MAX_CHAT_LEN];
+        pkt[0] = OP_CHAT_MSG;
+        pkt[1] = pid;
+        pkt[2] = p.team;
+        pkt[3] = name_len as u8;
+        let mut off = 4usize;
+        pkt[off..off + name_len].copy_from_slice(&p.name[..name_len]);
+        off += name_len;
+        pkt[off] = msg_len as u8;
+        off += 1;
+        pkt[off..off + msg_len].copy_from_slice(&msg_bytes[..msg_len]);
+        off += msg_len;
+        out.push_envelope(TARGET_BROADCAST, 0, &pkt[..off]);
     }
 
     pub fn tick(&mut self, now_ms: u32, out: &mut OutWriter<'_>) {
@@ -822,5 +853,38 @@ mod tests {
         assert_eq!(r2.score_red, 2);
         assert_eq!(r2.players[p0 as usize].kills, 7);
         assert!((r2.players[p0 as usize].x - 12.34).abs() < 0.02);
+    }
+
+    #[test]
+    fn test_chat_broadcast_and_cooldown() {
+        let mut r = Room::new();
+        r.init(MODE_TDM, 0, 1000);
+        let p0 = r.connect(1000) as u8;
+        let mut buf = [0u8; 512];
+        {
+            let mut ow = OutWriter::new(&mut buf);
+            r.handle_message(p0, &mk_join(0, 1, b"MaxiDev"), 1010, &mut ow);
+        }
+        let msg = "Hola equipo, ¡vamos a sitio A!".as_bytes();
+        let mut pkt = vec![OP_CHAT, msg.len() as u8];
+        pkt.extend_from_slice(msg);
+        let mut out_len = 0;
+        {
+            let mut ow = OutWriter::new(&mut buf);
+            r.handle_message(p0, &pkt, 2000, &mut ow);
+            out_len = ow.pos;
+        }
+        assert!(out_len > 10);
+        assert_eq!(buf[0], TARGET_BROADCAST);
+        assert_eq!(buf[4], OP_CHAT_MSG);
+        assert_eq!(buf[5], p0);
+        // Immediate spam within 800ms cooldown must be rate-limited
+        {
+            let mut ow = OutWriter::new(&mut buf);
+            r.handle_message(p0, &pkt, 2200, &mut ow);
+            assert!(ow.pos >= 6);
+        }
+        assert_eq!(buf[4], OP_ERROR);
+        assert_eq!(buf[5], ERR_RATE_LIMITED);
     }
 }

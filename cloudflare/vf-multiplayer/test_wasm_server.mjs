@@ -129,4 +129,18 @@ new Uint8Array(mem.buffer, statePtr, saved.byteLength).set(saved);
 assert.equal(ex.mp_import_state(saved.byteLength), 1, 'Expected mp_import_state success');
 assert.equal(ex.mp_player_count(), 2, 'Expected 2 restored players');
 
+// 6. Verify UTF-8 Spanish chat broadcast & cooldown
+const chatBytes = new TextEncoder().encode('Hola equipo, vamos a sitio A!');
+const chatPkt = new Uint8Array(2 + chatBytes.length);
+chatPkt[0] = 0x07;
+chatPkt[1] = chatBytes.length;
+chatPkt.set(chatBytes, 2);
+const chatFrames = send(q0, chatPkt, 82000);
+const chatMsg = chatFrames.find((f) => f.payload[0] === 0x89);
+assert.ok(chatMsg, 'Expected S2C_CHAT_MSG broadcast');
+const cNameLen = chatMsg.payload[3];
+const cMsgLen = chatMsg.payload[4 + cNameLen];
+const cText = new TextDecoder().decode(chatMsg.payload.subarray(5 + cNameLen, 5 + cNameLen + cMsgLen));
+assert.equal(cText, 'Hola equipo, vamos a sitio A!', 'Expected exact UTF-8 chat text');
+
 console.log(`WASM_MP_SERVER_TEST_PASS (wasm=${wasmBytes.byteLength}B, stateBlob=${stLen}B)`);

@@ -102,6 +102,14 @@ export class MatchManager {
     if (mapRef && mapRef.setSafeZonesActive) {
       mapRef.setSafeZonesActive(this.mode === 'tdm');
     }
+    if (this.game.social && this.game.social.setPresence) {
+      this.game.social.setPresence('in_match', {
+        mode: this.mode,
+        mapId: (mapRef && mapRef.mapId) || 'de_polvo',
+        mapTitle: (mapRef && mapRef.title) || 'Polvo',
+        roomCode: this.game.social.activeRoom || ''
+      });
+    }
 
     if (isAdmin) {
       if (this.game.clearBots) this.game.clearBots();
@@ -425,6 +433,9 @@ export class MatchManager {
   endMatch(won) {
     if (this.state === 'gameover') return;
     this.state = 'gameover';
+    if (this.game.social && this.game.social.setPresence) {
+      this.game.social.setPresence('online', null);
+    }
     if (this.game.player) {
       if (this.game.player.cancelGrenadeCook) this.game.player.cancelGrenadeCook();
       if (this.game.player.clearInputs) this.game.player.clearInputs();

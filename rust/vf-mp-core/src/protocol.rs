@@ -8,6 +8,7 @@ pub const OP_HIT_CLAIM: u8 = 0x03;
 pub const OP_RESPAWN_REQ: u8 = 0x04;
 pub const OP_PING: u8 = 0x05;
 pub const OP_LOADOUT: u8 = 0x06;
+pub const OP_CHAT: u8 = 0x07;
 
 // Server -> Client opcodes
 pub const OP_WELCOME: u8 = 0x81;
@@ -18,6 +19,9 @@ pub const OP_PLAYER_EVENT: u8 = 0x85;
 pub const OP_ROUND_STATE: u8 = 0x86;
 pub const OP_PONG: u8 = 0x87;
 pub const OP_ERROR: u8 = 0x88;
+pub const OP_CHAT_MSG: u8 = 0x89;
+
+pub const MAX_CHAT_LEN: usize = 96;
 
 // Player event kinds
 pub const EV_JOINED: u8 = 1;
@@ -231,4 +235,42 @@ pub fn decode_loadout(b: &[u8]) -> Option<C2SLoadout> {
         skin_id: b[3],
         grenade_type: b[4].min(2),
     })
+}
+
+/// Decodes C2S_CHAT `[op:1, len:1, utf8_bytes...]` preserving UTF-8 accents and stripping control chars.
+pub fn decode_chat(b: &[u8]) -> Option<(usize, [u8; MAX_CHAT_LEN])> {
+    if b.len() < 3 || b[0] != OP_CHAT {
+        return None;
+    }
+    let raw_len = (b[1] as usize).min(MAX_CHAT_LEN);
+    if raw_len == 0 || b.len() < 2 + raw_len {
+        return None;
+    }
+    let slice = &b[2..2 + raw_len];
+    let text = core::str::from_utf8(slice).ok()?;
+    let mut out = [0u8; MAX_CHAT_LEN];
+    let mut len = 0usize;
+    for ch in text.chars() {
+        let code = ch as u32;
+        // Strip ASCII control characters (and DEL) while keeping printable UTF-8
+        if code < 0x20 || code == 0x7F {
+            continue;
+        }
+        let mut tmp = [0u8; 4];
+        let enc = ch.encode_utf8(&mut tmp).as_bytes();
+        if len + enc.len() > MAX_CHAT_LEN {
+            break;
+        }
+        out[len..len + enc.len()].copy_from_slice(enc);
+        len += enc.len();
+    }
+    let trimmed = core::str::from_utf8(&out[..len]).ok()?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let tbytes = trimmed.as_bytes();
+    let mut final_buf = [0u8; MAX_CHAT_LEN];
+    let flen = tbytes.len().min(MAX_CHAT_LEN);
+    final_buf[..flen].copy_from_slice(&tbytes[..flen]);
+    Some((flen, final_buf))
 }

@@ -134,6 +134,14 @@ export class PlayerController {
         this.game.weapons && this.game.weapons.reload && this.game.weapons.reload();
       } else if (e.code === 'KeyG') {
         if (!e.repeat) this.startGrenadeCook();
+      } else if (e.code === 'KeyT') {
+        if (!e.repeat && this.game.ui && this.game.ui.openChat) {
+          e.preventDefault();
+          if (document.pointerLockElement && document.exitPointerLock) {
+            try { document.exitPointerLock(); } catch { /* ignore */ }
+          }
+          this.game.ui.openChat(true);
+        }
       } else if (e.code === 'KeyB') {
         if (!e.repeat && this.game.match && this.game.match.mode === 'admin' && this.game.adminQuickPlace) {
           const ok = this.game.adminQuickPlace();

@@ -14,6 +14,7 @@ export const OP_HIT_CLAIM = 0x03;
 export const OP_RESPAWN_REQ = 0x04;
 export const OP_PING = 0x05;
 export const OP_LOADOUT = 0x06;
+export const OP_CHAT = 0x07;
 
 // S2C opcodes
 export const OP_WELCOME = 0x81;
@@ -24,6 +25,9 @@ export const OP_PLAYER_EVENT = 0x85;
 export const OP_ROUND_STATE = 0x86;
 export const OP_PONG = 0x87;
 export const OP_ERROR = 0x88;
+export const OP_CHAT_MSG = 0x89;
+
+export const MAX_CHAT_LEN = 96;
 
 export const FLAG_ALIVE = 1 << 0;
 export const FLAG_CROUCH = 1 << 1;
@@ -143,6 +147,17 @@ export function encodeLoadout(primary: number, secondary: number, skinId: number
   return out;
 }
 
+export function encodeChat(text: string): Uint8Array<ArrayBuffer> {
+  const clean = String(text || '').replace(/[\x00-\x1F\x7F]/g, '').trim();
+  const full = new TextEncoder().encode(clean);
+  const len = Math.min(MAX_CHAT_LEN, full.byteLength);
+  const out = new Uint8Array(new ArrayBuffer(2 + len));
+  out[0] = OP_CHAT;
+  out[1] = len;
+  out.set(full.subarray(0, len), 2);
+  return out;
+}
+
 export function decodeServerMessage(raw: ArrayBuffer | Uint8Array): DecodedServerMsg | null {
   const u8 = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
   if (u8.byteLength < 1) return null;
@@ -242,6 +257,19 @@ export function decodeServerMessage(raw: ArrayBuffer | Uint8Array): DecodedServe
   if (op === OP_ERROR && u8.byteLength >= 2) {
     return { op, code: dv.getUint8(1) };
   }
+  if (op === OP_CHAT_MSG && u8.byteLength >= 6) {
+    const senderId = dv.getUint8(1);
+    const team = dv.getUint8(2);
+    const nameLen = dv.getUint8(3);
+    if (4 + nameLen + 1 > u8.byteLength) return null;
+    const dec = new TextDecoder();
+    const senderName = dec.decode(u8.subarray(4, 4 + nameLen));
+    const msgLenOff = 4 + nameLen;
+    const msgLen = dv.getUint8(msgLenOff);
+    if (msgLenOff + 1 + msgLen > u8.byteLength) return null;
+    const text = dec.decode(u8.subarray(msgLenOff + 1, msgLenOff + 1 + msgLen));
+    return { op, senderId, team, senderName, text };
+  }
   return null;
 }
 
@@ -332,6 +360,14 @@ export class MultiplayerClient {
   public sendPing(nowMs: number = Date.now()): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(encodePing(nowMs >>> 0));
+  }
+
+  public sendChat(text: string): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    const pkt = encodeChat(text);
+    if (pkt.byteLength < 3) return false;
+    this.ws.send(pkt);
+    return true;
   }
 
   public getInterpolatedPlayers(nowMs: number = performance.now()): RemotePlayerState[] {

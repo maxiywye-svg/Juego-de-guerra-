@@ -97,6 +97,13 @@
      MAIN MENU (JUGAR + CARTEL NANO BANANA DE SKINS LADO A LADO)
      =================================================================== -->
 <main id="menu-screen" class="screen-overlay" hidden aria-label="Menú principal">
+  <button id="btn-friends-corner" type="button" class="friends-corner-btn" aria-label="Amigos y cuenta" title="Amigos y cuenta">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="8.2" r="4.1" fill="currentColor" />
+      <path d="M4.5 19.6c0-4.1 3.4-6.8 7.5-6.8s7.5 2.7 7.5 6.8" fill="currentColor" />
+    </svg>
+    <span id="friends-corner-badge" class="friends-badge" hidden>0</span>
+  </button>
   <div class="panel-card menu-card">
     <div class="wallet-strip">
       <div class="wallet-chip" aria-label="Monedas disponibles">
@@ -173,6 +180,96 @@
       <li><span class="mp-spec-k">MAPAS</span><span class="mp-spec-v">11 mapas + anti-cheat</span></li>
     </ul>
     <button id="btn-close-mp-soon" type="button" class="btn btn-primary" style="width:100%;">VOLVER</button>
+  </div>
+</section>
+
+<section id="social-screen" class="screen-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="social-my-name">
+  <div class="panel-card social-card">
+    <div class="social-header">
+      <div class="social-me">
+        <div class="social-avatar" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="8.2" r="4.1" fill="currentColor" /><path d="M4.5 19.6c0-4.1 3.4-6.8 7.5-6.8s7.5 2.7 7.5 6.8" fill="currentColor" /></svg>
+        </div>
+        <div class="social-me-info">
+          <div class="social-me-top">
+            <span id="social-my-name" class="social-me-name">Operador</span>
+            <span id="social-status-pill" class="social-status-pill">Cuenta local</span>
+          </div>
+          <div class="social-id-row">
+            <span id="social-my-id" class="social-me-id">VF-000000</span>
+            <button id="btn-social-copy-id" type="button" class="social-mini-icon-btn" aria-label="Copiar mi ID" title="Copiar ID">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <button id="btn-close-social" type="button" class="admin-close-btn" aria-label="Cerrar amigos">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <div class="social-tabs" role="tablist" aria-label="Secciones de amigos">
+      <button type="button" class="social-tab is-active" data-stab="friends">AMIGOS</button>
+      <button type="button" class="social-tab" data-stab="requests">SOLICITUDES <span id="social-req-count" class="social-tab-count" hidden>0</span></button>
+      <button type="button" class="social-tab" data-stab="add">AÑADIR</button>
+      <button type="button" class="social-tab" data-stab="account">CUENTA</button>
+    </div>
+
+    <div id="social-feedback" class="social-feedback" hidden aria-live="polite"></div>
+
+    <div id="social-pane-friends" class="social-pane">
+      <div id="social-friends-list" class="social-list"></div>
+      <div id="social-match-card" class="social-match-card" hidden>
+        <div class="social-match-title">PARTIDA EN CURSO</div>
+        <div id="social-match-details" class="social-match-details"></div>
+        <div class="btn-row" style="margin-top:8px;">
+          <button id="btn-social-match-join" type="button" class="btn btn-sm btn-primary">UNIRSE</button>
+          <button id="btn-social-match-close" type="button" class="btn btn-sm btn-ghost">CERRAR</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="social-pane-requests" class="social-pane" hidden>
+      <div class="social-sec-lbl">SOLICITUDES DE AMISTAD</div>
+      <div id="social-requests-list" class="social-list"></div>
+      <div class="social-sec-lbl" style="margin-top:10px;">INVITACIONES A SALA PVP</div>
+      <div id="social-invites-list" class="social-list"></div>
+    </div>
+
+    <div id="social-pane-add" class="social-pane" hidden>
+      <label class="social-field-lbl" for="social-add-input">Buscar por ID (VF-XXXXXX) o nombre de usuario</label>
+      <div class="social-input-row">
+        <input id="social-add-input" type="text" class="social-input" maxlength="20" placeholder="VF-7K4M92 o usuario" autocomplete="off" />
+        <button id="btn-social-send-req" type="button" class="btn btn-sm btn-primary">ENVIAR</button>
+      </div>
+      <div class="social-sec-lbl" style="margin-top:12px;">ENVIADAS PENDIENTES</div>
+      <div id="social-outgoing-list" class="social-list"></div>
+    </div>
+
+    <div id="social-pane-account" class="social-pane" hidden>
+      <div class="social-sec-lbl">NOMBRE DE USUARIO</div>
+      <div class="social-input-row">
+        <input id="social-username-input" type="text" class="social-input" maxlength="16" placeholder="Tu usuario (3-16)" autocomplete="off" />
+        <button id="btn-social-save-name" type="button" class="btn btn-sm btn-primary">GUARDAR</button>
+      </div>
+
+      <div class="social-auth-toggle" style="margin-top:12px;">
+        <button id="btn-auth-mode-login" type="button" class="social-mini-tab is-active">INICIAR SESIÓN</button>
+        <button id="btn-auth-mode-register" type="button" class="social-mini-tab">AÑADIR CUENTA</button>
+      </div>
+      <div class="social-auth-fields">
+        <input id="social-email-input" type="email" class="social-input" maxlength="80" placeholder="Correo electrónico" autocomplete="email" />
+        <input id="social-pass-input" type="password" class="social-input" maxlength="64" placeholder="Contraseña" autocomplete="current-password" />
+        <input id="social-reg-name-input" type="text" class="social-input" maxlength="16" placeholder="Usuario para la nueva cuenta" autocomplete="off" hidden />
+        <div class="btn-row">
+          <button id="btn-social-auth-submit" type="button" class="btn btn-sm btn-primary">ENTRAR</button>
+          <button id="btn-social-logout" type="button" class="btn btn-sm btn-danger">CERRAR SESIÓN</button>
+        </div>
+      </div>
+
+      <div class="social-sec-lbl" style="margin-top:12px;">CUENTAS GUARDADAS</div>
+      <div id="social-saved-accounts" class="social-list"></div>
+    </div>
   </div>
 </section>
 
@@ -440,6 +537,26 @@
   <button id="btn-pause-hud" type="button" aria-label="Pausar juego" title="Pausar"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4.5" height="16" rx="1.4" fill="currentColor"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.4" fill="currentColor"/></svg></button>
   <button id="btn-fullscreen-hud" type="button" aria-label="Pantalla completa" title="Pantalla completa"><svg class="hud-icon icon-fs-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4H9M20 9V4H15M4 15V20H9M20 15V20H15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="hud-icon icon-fs-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4V9H4M15 4V9H20M9 20V15H4M15 20V15H20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   <button id="btn-hud-admin" type="button" hidden aria-label="Panel Administrador" title="Panel Admin">ADMIN</button>
+  <button id="btn-hud-chat" type="button" aria-label="Abrir chat" title="Chat (T)">
+    <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4V16H6.5A2.5 2.5 0 0 1 4 13.5v-8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+    </svg>
+  </button>
+  <div id="mp-chat-panel" hidden aria-label="Chat de partida">
+    <div class="mp-chat-head">
+      <span>CHAT</span>
+      <button id="btn-mp-chat-close" type="button" class="admin-close-btn" aria-label="Cerrar chat">
+        <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div id="mp-chat-messages" class="mp-chat-messages" aria-live="polite"></div>
+    <form id="mp-chat-form" class="mp-chat-form">
+      <input id="mp-chat-input" type="text" class="mp-chat-input" maxlength="96" autocomplete="off" placeholder="Escribe un mensaje..." />
+      <button id="btn-mp-chat-send" type="submit" class="mp-chat-send-btn" aria-label="Enviar mensaje">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12L21 4L14 20L11 13L3 12Z" fill="currentColor"/></svg>
+      </button>
+    </form>
+  </div>
   <div id="smoke-screen-veil" hidden aria-hidden="true"></div>
   <div id="fps-counter" aria-label="Rendimiento">60 FPS</div>
   <div id="hud-coins-chip" aria-label="Monedas">

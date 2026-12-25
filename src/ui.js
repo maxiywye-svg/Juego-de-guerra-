@@ -33,6 +33,8 @@ export class SettingsAndMenuUI {
     this._bindSettings();
     this._bindTouchControls();
     this._bindAdminPanel();
+    this._bindSocial();
+    this._bindChat();
     this._bindGlobalKeys();
     this._applySettings();
     this._initRangeFallback();
@@ -147,7 +149,7 @@ export class SettingsAndMenuUI {
     const ids = [
       'loading-screen', 'menu-screen', 'skins-screen', 'loadout-screen',
       'match-config-screen', 'settings-screen', 'pause-screen', 'gameover-screen',
-      'mp-soon-screen'
+      'mp-soon-screen', 'social-screen'
     ];
     for (const id of ids) {
       const el = vfEl(id);
@@ -172,6 +174,11 @@ export class SettingsAndMenuUI {
       if (this.game.armory) this.game.armory.syncUI();
       const mapRef = this.game.map || this.game.arena;
       if (mapRef && mapRef.setSafeZonesActive) mapRef.setSafeZonesActive(false);
+      if (this.game.social && this.game.social.setPresence) {
+        this.game.social.setPresence('online', null);
+      }
+      const chatPanel = vfEl('mp-chat-panel');
+      if (chatPanel) chatPanel.hidden = true;
     }
   }
 
@@ -997,6 +1004,16 @@ export class SettingsAndMenuUI {
           this.showScreen('menu-screen');
           return;
         }
+        const soc = vfEl('social-screen');
+        if (soc && !soc.hidden) {
+          this.showScreen('menu-screen');
+          return;
+        }
+        const chatP = vfEl('mp-chat-panel');
+        if (chatP && !chatP.hidden) {
+          chatP.hidden = true;
+          return;
+        }
         const ap = vfEl('admin-panel');
         if (ap && !ap.hidden) {
           ap.hidden = true;
@@ -1179,7 +1196,7 @@ export class SettingsAndMenuUI {
     window.addEventListener('touchstart', (e) => {
       if (this.hudEditing || !this.game.match || this.game.match.state !== 'playing' || !this.game.player || !this.game.player.alive) return;
       for (const t of e.changedTouches) {
-        if (t.clientX > window.innerWidth * 0.38 && !t.target.closest('#touch-joystick, .touch-btn, .weapon-slot, #btn-pause-hud, #btn-fullscreen-hud, #btn-hud-admin, #btn-quick-place, #admin-panel, #hud-grenade-row, #spectator-bar')) {
+        if (t.clientX > window.innerWidth * 0.38 && !t.target.closest('#touch-joystick, .touch-btn, .weapon-slot, #btn-pause-hud, #btn-fullscreen-hud, #btn-hud-admin, #btn-hud-chat, #mp-chat-panel, #btn-quick-place, #admin-panel, #hud-grenade-row, #spectator-bar')) {
           lookId = t.identifier; lx = t.clientX; ly = t.clientY;
         }
       }
@@ -1460,6 +1477,501 @@ export class SettingsAndMenuUI {
 
     syncQuickPlaceUI();
     this._syncAdminToggles();
+  }
+
+  /* ----- Social / Friends / Firebase Auth UI ----- */
+  _bindSocial() {
+    this._socialTab = 'friends';
+    this._socialAuthMode = 'login';
+    this._socialFeedbackTimer = 0;
+    this._viewingFriendMatch = null;
+
+    const social = this.game ? this.game.social : null;
+    const on = (id, fn) => { const el = vfEl(id); if (el) el.addEventListener('click', fn); };
+
+    on('btn-friends-corner', () => this.showScreen('social-screen'));
+    on('btn-close-social', () => this.showScreen('menu-screen'));
+
+    document.querySelectorAll('#social-screen .social-tab[data-stab]').forEach((tab) => {
+      tab.addEventListener('click', () => this._setSocialTab(tab.dataset.stab));
+    });
+
+    on('btn-social-copy-id', () => {
+      const code = social && social.user ? social.user.friendCode : '';
+      if (!code) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(
+          () => this._showSocialFeedback(`ID copiado: ${code}`, false),
+          () => this._showSocialFeedback(`Tu ID: ${code}`, false)
+        );
+      } else {
+        this._showSocialFeedback(`Tu ID: ${code}`, false);
+      }
+    });
+
+    const sendFriendReq = async () => {
+      if (!social) return;
+      const inp = vfEl('social-add-input');
+      if (!inp) return;
+      const res = await social.sendFriendRequest(inp.value);
+      this._showSocialFeedback(res.message || (res.ok ? 'Solicitud enviada.' : 'Error al enviar.'), !res.ok);
+      if (res.ok) inp.value = '';
+    };
+    on('btn-social-send-req', sendFriendReq);
+    const addInp = vfEl('social-add-input');
+    if (addInp) {
+      addInp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          sendFriendReq();
+        }
+      });
+    }
+
+    on('btn-social-save-name', async () => {
+      if (!social) return;
+      const inp = vfEl('social-username-input');
+      if (!inp) return;
+      const res = await social.updateUsername(inp.value);
+      this._showSocialFeedback(res.message || (res.ok ? 'Nombre actualizado.' : 'No se pudo actualizar.'), !res.ok);
+    });
+
+    const syncAuthMode = (mode) => {
+      this._socialAuthMode = mode === 'register' ? 'register' : 'login';
+      const bLogin = vfEl('btn-auth-mode-login');
+      const bReg = vfEl('btn-auth-mode-register');
+      const regName = vfEl('social-reg-name-input');
+      const submitBtn = vfEl('btn-social-auth-submit');
+      if (bLogin) bLogin.classList.toggle('is-active', this._socialAuthMode === 'login');
+      if (bReg) bReg.classList.toggle('is-active', this._socialAuthMode === 'register');
+      if (regName) regName.hidden = this._socialAuthMode !== 'register';
+      if (submitBtn) submitBtn.textContent = this._socialAuthMode === 'register' ? 'CREAR CUENTA' : 'ENTRAR';
+    };
+    on('btn-auth-mode-login', () => syncAuthMode('login'));
+    on('btn-auth-mode-register', () => syncAuthMode('register'));
+    syncAuthMode('login');
+
+    on('btn-social-auth-submit', async () => {
+      if (!social) return;
+      const emailEl = vfEl('social-email-input');
+      const passEl = vfEl('social-pass-input');
+      const regNameEl = vfEl('social-reg-name-input');
+      const email = emailEl ? emailEl.value : '';
+      const pass = passEl ? passEl.value : '';
+      const regName = regNameEl ? regNameEl.value : '';
+      const res = this._socialAuthMode === 'register'
+        ? await social.registerAccount(email, pass, regName)
+        : await social.signIn(email, pass);
+      this._showSocialFeedback(res.message || (res.ok ? 'Listo.' : 'Error de sesión.'), !res.ok);
+      if (res.ok && passEl) passEl.value = '';
+    });
+
+    on('btn-social-logout', async () => {
+      if (!social) return;
+      await social.signOut();
+      this._showSocialFeedback('Sesión cerrada.', false);
+    });
+
+    on('btn-social-match-close', () => {
+      this._viewingFriendMatch = null;
+      const card = vfEl('social-match-card');
+      if (card) card.hidden = true;
+    });
+
+    on('btn-social-match-join', () => {
+      const m = this._viewingFriendMatch;
+      if (!m) return;
+      const label = m.roomCode ? `Sala ${m.roomCode}` : (m.mapTitle || 'Partida');
+      this.showScreen('mp-soon-screen');
+      if (this.game.hud && this.game.hud.showToast) {
+        this.game.hud.showToast(`${label} lista (Multijugador próximamente)`, false, 2.5);
+      }
+    });
+
+    this._setSocialTab('friends');
+    if (social && typeof social.subscribe === 'function') {
+      social.subscribe((snap) => this._renderSocial(snap));
+    }
+  }
+
+  _showSocialFeedback(message, isError = false) {
+    const el = vfEl('social-feedback');
+    if (!el) return;
+    el.textContent = String(message || '');
+    el.classList.toggle('is-error', Boolean(isError));
+    el.hidden = !message;
+    if (this._socialFeedbackTimer) clearTimeout(this._socialFeedbackTimer);
+    if (message) {
+      this._socialFeedbackTimer = setTimeout(() => {
+        el.hidden = true;
+      }, 3600);
+    }
+  }
+
+  _setSocialTab(tab) {
+    const safe = (tab === 'requests' || tab === 'add' || tab === 'account') ? tab : 'friends';
+    this._socialTab = safe;
+    document.querySelectorAll('#social-screen .social-tab[data-stab]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.stab === safe);
+    });
+    const panes = {
+      friends: vfEl('social-pane-friends'),
+      requests: vfEl('social-pane-requests'),
+      add: vfEl('social-pane-add'),
+      account: vfEl('social-pane-account')
+    };
+    Object.keys(panes).forEach((k) => {
+      if (panes[k]) panes[k].hidden = k !== safe;
+    });
+  }
+
+  _renderSocial(snap) {
+    if (!snap) return;
+    const social = this.game ? this.game.social : null;
+    const u = snap.user;
+
+    const myNameEl = vfEl('social-my-name');
+    const myIdEl = vfEl('social-my-id');
+    const pillEl = vfEl('social-status-pill');
+    const nameInput = vfEl('social-username-input');
+
+    if (myNameEl) myNameEl.textContent = u ? u.username : 'Invitado';
+    if (myIdEl) myIdEl.textContent = u ? u.friendCode : 'VF------';
+    if (nameInput && u && document.activeElement !== nameInput) {
+      nameInput.value = u.username;
+    }
+    if (pillEl) {
+      const isCloudOnline = Boolean(snap.cloudEnabled && u);
+      pillEl.classList.toggle('is-local', !isCloudOnline);
+      pillEl.textContent = isCloudOnline ? 'En línea' : (snap.cloudEnabled ? 'Desconectado' : 'Cuenta local');
+    }
+
+    const notifCount = social && typeof social.getNotificationCount === 'function'
+      ? social.getNotificationCount()
+      : ((snap.incomingRequests || []).length + (snap.roomInvites || []).length);
+    const cornerBadge = vfEl('friends-corner-badge');
+    const tabBadge = vfEl('social-req-count');
+    if (cornerBadge) {
+      cornerBadge.hidden = notifCount <= 0;
+      cornerBadge.textContent = String(notifCount > 9 ? '9+' : notifCount);
+    }
+    if (tabBadge) {
+      tabBadge.hidden = notifCount <= 0;
+      tabBadge.textContent = String(notifCount);
+    }
+
+    const makeEmpty = (txt) => {
+      const d = document.createElement('div');
+      d.className = 'social-empty';
+      d.textContent = txt;
+      return d;
+    };
+
+    const makeBtn = (label, cls, onClick) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `btn btn-sm ${cls}`;
+      b.textContent = label;
+      b.addEventListener('click', onClick);
+      return b;
+    };
+
+    // 1. Friends list
+    const frList = vfEl('social-friends-list');
+    if (frList) {
+      vfClearChildren(frList);
+      const friends = snap.friends || [];
+      if (!friends.length) {
+        frList.appendChild(makeEmpty('Aún no tienes amigos agregados.'));
+      } else {
+        for (const f of friends) {
+          const row = document.createElement('div');
+          row.className = 'social-row';
+
+          const info = document.createElement('div');
+          info.className = 'social-row-info';
+
+          const dot = document.createElement('span');
+          const stKey = (f.status === 'in_match' || f.status === 'online') ? f.status : 'offline';
+          dot.className = `status-dot ${stKey}`;
+
+          const textWrap = document.createElement('div');
+          textWrap.className = 'social-row-text';
+
+          const nm = document.createElement('div');
+          nm.className = 'social-row-name';
+          nm.textContent = f.username || 'Operador';
+
+          const sub = document.createElement('div');
+          sub.className = 'social-row-sub';
+          const statusLbl = stKey === 'in_match' ? 'En partida' : (stKey === 'online' ? 'En línea' : 'Desconectado');
+          sub.textContent = f.friendCode ? `${statusLbl} · ${f.friendCode}` : statusLbl;
+
+          textWrap.append(nm, sub);
+          info.append(dot, textWrap);
+
+          const actions = document.createElement('div');
+          actions.className = 'social-row-actions';
+          if (stKey === 'in_match' && f.currentMatch) {
+            actions.appendChild(makeBtn('VER PARTIDA', 'btn-ghost', () => {
+              this._viewingFriendMatch = f.currentMatch;
+              const card = vfEl('social-match-card');
+              const det = vfEl('social-match-details');
+              if (det) {
+                const mapStr = f.currentMatch.mapTitle || f.currentMatch.mapId || 'Arena';
+                const modeStr = String(f.currentMatch.mode || 'tdm').toUpperCase();
+                const roomStr = f.currentMatch.roomCode ? ` · Sala ${f.currentMatch.roomCode}` : '';
+                det.textContent = `${f.username}: ${mapStr} (${modeStr})${roomStr}`;
+              }
+              if (card) card.hidden = false;
+            }));
+          }
+          actions.appendChild(makeBtn('INVITAR', 'btn-primary', async () => {
+            if (!social) return;
+            const res = await social.sendRoomInvite(f.uid, {
+              mapId: (this.game.map && this.game.map.name) || 'de_polvo',
+              mapTitle: (this.game.map && this.game.map.title) || 'Polvo',
+              mode: 'pvp'
+            });
+            this._showSocialFeedback(res.message || 'Invitación enviada.', !res.ok);
+          }));
+
+          row.append(info, actions);
+          frList.appendChild(row);
+        }
+      }
+    }
+
+    // 2. Incoming friend requests
+    const reqList = vfEl('social-requests-list');
+    if (reqList) {
+      vfClearChildren(reqList);
+      const reqs = snap.incomingRequests || [];
+      if (!reqs.length) {
+        reqList.appendChild(makeEmpty('Sin solicitudes pendientes.'));
+      } else {
+        for (const r of reqs) {
+          const row = document.createElement('div');
+          row.className = 'social-row';
+          const info = document.createElement('div');
+          info.className = 'social-row-info';
+          const tw = document.createElement('div');
+          tw.className = 'social-row-text';
+          const nm = document.createElement('div');
+          nm.className = 'social-row-name';
+          nm.textContent = r.fromName || 'Operador';
+          const sub = document.createElement('div');
+          sub.className = 'social-row-sub';
+          sub.textContent = r.fromCode || '';
+          tw.append(nm, sub);
+          info.appendChild(tw);
+
+          const actions = document.createElement('div');
+          actions.className = 'social-row-actions';
+          actions.appendChild(makeBtn('ACEPTAR', 'btn-primary', async () => {
+            if (!social) return;
+            const res = await social.respondFriendRequest(r.id, true);
+            this._showSocialFeedback(res.message || 'Solicitud aceptada.', !res.ok);
+          }));
+          actions.appendChild(makeBtn('RECHAZAR', 'btn-ghost', async () => {
+            if (!social) return;
+            const res = await social.respondFriendRequest(r.id, false);
+            this._showSocialFeedback(res.message || 'Solicitud rechazada.', !res.ok);
+          }));
+          row.append(info, actions);
+          reqList.appendChild(row);
+        }
+      }
+    }
+
+    // 3. Incoming PvP room invites
+    const invList = vfEl('social-invites-list');
+    if (invList) {
+      vfClearChildren(invList);
+      const invs = snap.roomInvites || [];
+      if (!invs.length) {
+        invList.appendChild(makeEmpty('Sin invitaciones a sala.'));
+      } else {
+        for (const inv of invs) {
+          const row = document.createElement('div');
+          row.className = 'social-row';
+          const info = document.createElement('div');
+          info.className = 'social-row-info';
+          const tw = document.createElement('div');
+          tw.className = 'social-row-text';
+          const nm = document.createElement('div');
+          nm.className = 'social-row-name';
+          nm.textContent = inv.fromName || 'Operador';
+          const sub = document.createElement('div');
+          sub.className = 'social-row-sub';
+          sub.textContent = `${inv.mapTitle || inv.mapId || 'Arena'} · Sala ${inv.roomCode || ''}`;
+          tw.append(nm, sub);
+          info.appendChild(tw);
+
+          const actions = document.createElement('div');
+          actions.className = 'social-row-actions';
+          actions.appendChild(makeBtn('UNIRSE', 'btn-primary', async () => {
+            if (!social) return;
+            const res = await social.respondRoomInvite(inv.id, true);
+            if (res.ok) {
+              this.showScreen('mp-soon-screen');
+              if (this.game.hud && this.game.hud.showToast) {
+                this.game.hud.showToast(`Sala ${inv.roomCode || ''} seleccionada (Multijugador próximamente)`, false, 2.5);
+              }
+            }
+          }));
+          actions.appendChild(makeBtn('DESCARTAR', 'btn-ghost', async () => {
+            if (!social) return;
+            await social.respondRoomInvite(inv.id, false);
+          }));
+          row.append(info, actions);
+          invList.appendChild(row);
+        }
+      }
+    }
+
+    // 4. Outgoing friend requests
+    const outList = vfEl('social-outgoing-list');
+    if (outList) {
+      vfClearChildren(outList);
+      const outs = snap.outgoingRequests || [];
+      if (!outs.length) {
+        outList.appendChild(makeEmpty('No has enviado solicitudes.'));
+      } else {
+        for (const r of outs) {
+          const row = document.createElement('div');
+          row.className = 'social-row';
+          const tw = document.createElement('div');
+          tw.className = 'social-row-text';
+          const nm = document.createElement('div');
+          nm.className = 'social-row-name';
+          nm.textContent = r.toName || 'Operador';
+          const sub = document.createElement('div');
+          sub.className = 'social-row-sub';
+          sub.textContent = r.toCode ? `${r.toCode} · Pendiente` : 'Pendiente';
+          tw.append(nm, sub);
+          row.appendChild(tw);
+          outList.appendChild(row);
+        }
+      }
+    }
+
+    // 5. Saved accounts switcher
+    const accList = vfEl('social-saved-accounts');
+    if (accList) {
+      vfClearChildren(accList);
+      const accs = snap.savedAccounts || [];
+      if (!accs.length) {
+        accList.appendChild(makeEmpty('Sin cuentas guardadas.'));
+      } else {
+        for (const acc of accs) {
+          const isCurrent = Boolean(u && u.uid === acc.uid);
+          const row = document.createElement('div');
+          row.className = 'social-row';
+          const tw = document.createElement('div');
+          tw.className = 'social-row-text';
+          const nm = document.createElement('div');
+          nm.className = 'social-row-name';
+          nm.textContent = acc.username || 'Operador';
+          const sub = document.createElement('div');
+          sub.className = 'social-row-sub';
+          sub.textContent = isCurrent ? `${acc.friendCode} · Activa` : acc.friendCode;
+          tw.append(nm, sub);
+
+          const actions = document.createElement('div');
+          actions.className = 'social-row-actions';
+          if (!isCurrent) {
+            actions.appendChild(makeBtn('USAR', 'btn-ghost', () => {
+              if (!social) return;
+              const res = social.switchAccount(acc.uid);
+              if (res && res.email) {
+                const emailEl = vfEl('social-email-input');
+                if (emailEl) emailEl.value = res.email;
+              }
+              this._showSocialFeedback(res.message || 'Cuenta seleccionada.', !res.ok);
+            }));
+          }
+          row.append(tw, actions);
+          accList.appendChild(row);
+        }
+      }
+    }
+  }
+
+  /* ----- In-Game Multiplayer Chat UI ----- */
+  _bindChat() {
+    const toggleBtn = vfEl('btn-hud-chat');
+    const closeBtn = vfEl('btn-mp-chat-close');
+    const panel = vfEl('mp-chat-panel');
+    const form = vfEl('mp-chat-form');
+    const input = vfEl('mp-chat-input');
+
+    if (toggleBtn && panel) {
+      toggleBtn.addEventListener('click', () => {
+        if (panel.hidden) this.openChat(true);
+        else panel.hidden = true;
+      });
+    }
+    if (closeBtn && panel) {
+      closeBtn.addEventListener('click', () => { panel.hidden = true; });
+    }
+    if (form && input) {
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const raw = input.value;
+        input.value = '';
+        this.sendChatMessage(raw);
+      });
+    }
+  }
+
+  openChat(focus = false) {
+    const panel = vfEl('mp-chat-panel');
+    if (!panel) return;
+    panel.hidden = false;
+    if (focus) {
+      if (document.pointerLockElement && document.exitPointerLock) {
+        try { document.exitPointerLock(); } catch { /* ignore */ }
+      }
+      const input = vfEl('mp-chat-input');
+      if (input) setTimeout(() => input.focus(), 10);
+    }
+  }
+
+  sendChatMessage(rawText) {
+    const text = String(rawText || '').trim().slice(0, 96);
+    if (!text) return false;
+    if (this.game && this.game.mpClient && this.game.mpClient.connected && typeof this.game.mpClient.sendChat === 'function') {
+      return this.game.mpClient.sendChat(text);
+    }
+    const senderName = (this.game && this.game.social && this.game.social.user && this.game.social.user.username) || 'Operador';
+    this.appendChatMessage({ senderName, text, team: 0 });
+    return true;
+  }
+
+  appendChatMessage(msg) {
+    const list = vfEl('mp-chat-messages');
+    if (!list || !msg) return;
+    const text = String(msg.text || '').trim().slice(0, 96);
+    if (!text) return;
+    const senderName = String(msg.senderName || 'Operador').slice(0, 20);
+
+    const row = document.createElement('div');
+    row.className = 'mp-chat-msg';
+
+    const senderEl = document.createElement('span');
+    senderEl.className = 'mp-chat-sender' + (msg.team === 1 ? ' team-red' : (msg.team === 2 ? ' team-blue' : ''));
+    senderEl.textContent = `${senderName}:`;
+
+    const bodyEl = document.createElement('span');
+    bodyEl.textContent = ` ${text}`;
+
+    row.append(senderEl, bodyEl);
+    list.appendChild(row);
+    while (list.children.length > 40) {
+      list.removeChild(list.firstChild);
+    }
+    list.scrollTop = list.scrollHeight;
   }
 
   showGameOver({ won, kills, deaths, headshots, bestStreak, grenadeKills }) {

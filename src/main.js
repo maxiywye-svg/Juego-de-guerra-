@@ -14,7 +14,8 @@ import { HUDManager } from './hud.js';
 import { MatchManager } from './match.js';
 import { SettingsAndMenuUI } from './ui.js';
 import { _raySolidBoxesDist, initWasmPhysics, isWasmPhysicsReady } from './physics.js';
-import { MultiplayerClient, MP_FEATURE_STATUS } from './net_mp.js';
+import { MultiplayerClient, MP_FEATURE_STATUS, OP_CHAT_MSG } from './net_mp.js';
+import { SocialService } from './social_firebase.js';
 
 // ============================================================================
 // NUCLEO DEL JUEGO VANGUARD FIELD V7.2 (TypeScript + Rust WASM + Cloudflare MP)
@@ -141,6 +142,7 @@ const Game = {
   vfx: new VFXManager(scene),
   hud: new HUDManager(null),
   mpClient: new MultiplayerClient(),
+  social: new SocialService(),
 
   applyGraphicsQuality(level) {
     this.gfx.setQuality(level);
@@ -743,6 +745,12 @@ if (Game.armory && Array.isArray(Game.armory.equippedOptics)) {
 }
 Game.weapons.applySkin(Game.armory.equippedSkin);
 Game.ui = new SettingsAndMenuUI(Game);
+Game.social.init().catch(() => {});
+Game.mpClient.onMessage((msg) => {
+  if (msg && msg.op === OP_CHAT_MSG && Game.ui && typeof Game.ui.appendChatMessage === 'function') {
+    Game.ui.appendChatMessage(msg);
+  }
+});
 
 const handleViewportResize = () => {
   if (Game.gfx && Game.gfx.onResize) Game.gfx.onResize();
@@ -1210,6 +1218,10 @@ window.__VF_GAME__ = {
       fuse: +(g.fuse || 0).toFixed(2),
       age: +(g.age || 0).toFixed(2)
     }));
+  },
+  social: Game.social,
+  sendChat(txt) {
+    return Game.ui && typeof Game.ui.sendChatMessage === 'function' ? Game.ui.sendChatMessage(txt) : false;
   }
 };
 

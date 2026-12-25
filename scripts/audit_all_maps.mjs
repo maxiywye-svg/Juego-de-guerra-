@@ -106,8 +106,10 @@ for (const id of MAP_IDS) {
 
   let nanCount = 0;
   const solids = [];
+  const ramps = [];
   const floors = [{ minX: playMinX - 2, maxX: playMaxX + 2, minZ: playMinZ - 2, maxZ: playMaxZ + 2, topY: 0 }];
   let phantomDoorsFixed = 0;
+  let rampSlices = 0;
 
   for (const t of prims) {
     if (!Array.isArray(t) || t.length < 12) { nanCount++; continue; }
@@ -119,17 +121,44 @@ for (const id of MAP_IDS) {
     const isCol = (b.flags & 1) !== 0;
     const isPerim = (b.flags & 2) !== 0;
     const isWalk = (b.flags & 4) !== 0;
+    const isRoof = (b.flags & 8) !== 0;
     const isGroundPlane = (b.flags & 32) !== 0;
     const forceSolidDoorOrGlass = (matName === 'wood_door' || matName === 'glass_tint') && b.minY < 2.2 && b.maxY > 0.45 && !isPerim && !isGroundPlane;
     if (forceSolidDoorOrGlass && !isCol) phantomDoorsFixed++;
 
     if (b.typeIdx === 1 && !isPerim) {
+      const px = t[2], py = t[3], pz = t[4];
+      const sx = t[5], sy = t[6], sz = t[7], ry = t[9];
+      const rampBaseY = py - sy * 0.5;
+      ramps.push({ px, py, pz, sx, sy, sz, ry, topY: rampBaseY + sy });
       floors.push({ minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, topY: b.maxY });
+      const steps = Math.max(4, Math.min(12, Math.ceil(sy / 0.34)));
+      const sliceD = sz / steps;
+      const absC = Math.abs(Math.cos(ry)), absS = Math.abs(Math.sin(ry));
+      const hx = (sx * absC + sliceD * absS) * 0.5;
+      const hz = (sx * absS + sliceD * absC) * 0.5;
+      for (let k = 0; k < steps; k++) {
+        const lzC = (sz * 0.5) - ((k + 0.5) / steps) * sz;
+        const wx = px + lzC * Math.sin(ry), wz = pz + lzC * Math.cos(ry);
+        solids.push({
+          typeIdx: 1, matName,
+          minX: wx - hx, maxX: wx + hx,
+          minY: rampBaseY, maxY: rampBaseY + sy * ((k + 1) / steps),
+          minZ: wz - hz, maxZ: wz + hz,
+          isRamp: true
+        });
+        rampSlices++;
+      }
     } else if (isWalk && !isPerim) {
       floors.push({ minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, topY: b.maxY });
     }
+    const syRaw = t[6];
+    const isRoofCollider = isRoof && syRaw <= 2.6 && b.minY >= 3.2;
     if ((isCol || forceSolidDoorOrGlass) && b.typeIdx !== 1 && !isGroundPlane) {
       solids.push(b);
+      if (!isWalk && !isPerim && !isRoofCollider && b.maxY > 0.05 && (b.maxX - b.minX) >= 0.35 && (b.maxZ - b.minZ) >= 0.35) {
+        floors.push({ minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, topY: b.maxY });
+      }
     }
   }
 
@@ -140,6 +169,8 @@ for (const id of MAP_IDS) {
     { minX: playMinX - 4, maxX: playMaxX + 4, minY: -6, maxY: 36, minZ: playMinZ - 4, maxZ: playMinZ },
     { minX: playMinX - 4, maxX: playMaxX + 4, minY: -6, maxY: 36, minZ: playMaxZ, maxZ: playMaxZ + 4 }
   ];
+  const totalSolids = solids.length + 4;
+  const wasmCapOk = totalSolids < 2048;
 
   const spawnIssues = [];
   const checkSpawnList = (label, list) => {
@@ -185,10 +216,10 @@ for (const id of MAP_IDS) {
     for (const v of adj[u]) if (!vis.has(v)) { vis.add(v); q.push(v); }
   }
   const navOk = vis.size === n && badEdge === 0;
-  const ok = nanCount === 0 && spawnIssues.length === 0 && navOk && perimBoxes.length === 4;
+  const ok = nanCount === 0 && spawnIssues.length === 0 && navOk && perimBoxes.length === 4 && wasmCapOk;
   if (!ok) anyFailure = true;
   console.log(
-    `${ok ? 'PASS' : 'WARN'} | ${id.padEnd(11)} | prims=${String(prims.length).padStart(3)} | solids=${String(solids.length + 4).padStart(3)} (+${String(phantomDoorsFixed).padStart(2)} doors) | nav=${vis.size}/${n} | nan=${nanCount} | spawnIssues=${spawnIssues.length}`
+    `${ok ? 'PASS' : 'WARN'} | ${id.padEnd(11)} | prims=${String(prims.length).padStart(3)} | solids=${String(totalSolids).padStart(3)}/2048 | ramps=${String(ramps.length).padStart(2)}(+${String(rampSlices).padStart(3)} slices) | nav=${vis.size}/${n} | nan=${nanCount} | spawnIssues=${spawnIssues.length}`
   );
   for (const iss of spawnIssues) console.log('   ->', iss);
   if (badEdge) console.log('   -> badEdges:', badEdge);
