@@ -1,0 +1,1399 @@
+import { NANO_BANANA_TEXTURES, VF_TEST_UNLOCK_ALL_SKINS, WEAPON_SKINS } from './textures.js';
+import { OPTIC_CATALOG, getOpticMeta, drawOpticReticle } from './optics.js';
+import { WEAPON_SPECS } from './weapons.js';
+import { VF_SETTINGS_KEY, VF_TOUCH_LAYOUT_KEY, VF_DEFAULT_SETTINGS, vfEl, vfClamp, vfClearChildren, vfCreateGrenadeSvg } from './utils.js';
+
+/* =====================================================================
+ * 4. SETTINGS, CINEMATIC LOADING, AUTH, MP LOBBY, FULLSCREEN & TOUCH EDITOR
+ * ===================================================================== */
+export class SettingsAndMenuUI {
+  constructor(game) {
+    this.game = game;
+    this.settings = Object.assign({}, VF_DEFAULT_SETTINGS);
+    this.matchConfig = { mode: 'ffa', difficulty: 'normal', botCount: 6 };
+    this.hudEditing = false;
+    this._savedTouchLayout = {};
+    this._tempTouchLayout = {};
+    this._loadingRaf = 0;
+    this._armoryWeaponIdx = 0;
+    this._loadoutDraft = [0, 1];
+
+    const bannerImg = vfEl('menu-skins-banner-img');
+    if (bannerImg && typeof NANO_BANANA_TEXTURES !== 'undefined' && NANO_BANANA_TEXTURES.skinsBanner) {
+      bannerImg.src = NANO_BANANA_TEXTURES.skinsBanner;
+    }
+
+    this._loadSettings();
+    this._loadTouchLayout();
+    this._bindMenu();
+    this._bindArmory();
+    this._bindLoadoutPicker();
+    this._bindFullscreen();
+    this._bindMatchConfig();
+    this._bindSettings();
+    this._bindTouchControls();
+    this._bindAdminPanel();
+    this._bindGlobalKeys();
+    this._applySettings();
+    this._initRangeFallback();
+    if (this.game.armory) this.game.armory.syncUI();
+  }
+
+  _loadSettings() {
+    let hasSaved = false;
+    try {
+      const raw = localStorage.getItem(VF_SETTINGS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          this.settings = Object.assign({}, VF_DEFAULT_SETTINGS, parsed);
+          hasSaved = true;
+        }
+      }
+    } catch {
+      this.settings = Object.assign({}, VF_DEFAULT_SETTINGS);
+    }
+    if (!hasSaved && window.__VF_LOW_END__) {
+      this.settings.graphics = 'low';
+    }
+  }
+
+  _saveSettings() {
+    try {
+      localStorage.setItem(VF_SETTINGS_KEY, JSON.stringify(this.settings));
+    } catch { /* ignore */ }
+  }
+
+  _applySettings() {
+    const s = this.settings;
+    if (this.game.player) {
+      this.game.player.sensitivity = Number(s.sensitivity) || 1.0;
+      this.game.player.invertY = Boolean(s.invertY);
+      const rawAa = s.aimAssist;
+      const aaLvl = (rawAa === 'off' || rawAa === 'medium' || rawAa === 'max') ? rawAa : (rawAa === false ? 'off' : 'max');
+      this.game.player.aimAssistLevel = aaLvl;
+      this.game.player.aimAssist = aaLvl !== 'off';
+    }
+    if (this.game.hud) {
+      this.game.hud.setShowFps(Boolean(s.showFps));
+      this.game.hud.setCrosshairStyle(s.crosshair);
+    }
+    if (this.game.camera) {
+      const fov = vfClamp(Number(s.fov) || 75, 65, 95);
+      this.game.camera.fov = fov;
+      if (this.game.weapons) this.game.weapons.baseFov = fov;
+      if (this.game.camera.updateProjectionMatrix) this.game.camera.updateProjectionMatrix();
+    }
+    if (this.game.audio) {
+      if (typeof this.game.audio.setMuted === 'function') this.game.audio.setMuted(!s.sound);
+      const vol = (Number(s.volume) || 0) / 100;
+      if (typeof this.game.audio.setMasterVolume === 'function') this.game.audio.setMasterVolume(vol);
+      else if (typeof this.game.audio.setVolume === 'function') this.game.audio.setVolume(vol);
+    }
+    if (this.game.applyGraphicsQuality) {
+      this.game.applyGraphicsQuality(s.graphics);
+    }
+    if (this.game.setAutoFps) {
+      this.game.setAutoFps(s.autoFps !== false);
+    }
+    this._reflectSettingsUI();
+  }
+
+  _reflectSettingsUI() {
+    const s = this.settings;
+    document.querySelectorAll('#settings-screen [data-gfx]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.gfx === s.graphics);
+    });
+    document.querySelectorAll('#settings-screen [data-crosshair]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.crosshair === s.crosshair);
+    });
+    const fov = vfEl('set-fov');
+    if (fov) { fov.value = String(s.fov); const v = vfEl('set-fov-val'); if (v) v.textContent = s.fov + '°'; }
+    const sens = vfEl('set-sens');
+    if (sens) { sens.value = String(s.sensitivity); const v = vfEl('set-sens-val'); if (v) v.textContent = Number(s.sensitivity).toFixed(1); }
+    const vol = vfEl('set-volume');
+    if (vol) { vol.value = String(s.volume); const v = vfEl('set-volume-val'); if (v) v.textContent = s.volume + '%'; }
+    const snd = vfEl('set-sound'); if (snd) snd.checked = Boolean(s.sound);
+    const fps = vfEl('set-fps'); if (fps) fps.checked = Boolean(s.showFps);
+    const inv = vfEl('set-invert-y'); if (inv) inv.checked = Boolean(s.invertY);
+    const afps = vfEl('set-auto-fps'); if (afps) afps.checked = s.autoFps !== false;
+    const rawAa = s.aimAssist;
+    const aaLvl = (rawAa === 'off' || rawAa === 'medium' || rawAa === 'max') ? rawAa : (rawAa === false ? 'off' : 'max');
+    document.querySelectorAll('#settings-screen [data-aim-assist]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.aimAssist === aaLvl);
+    });
+  }
+
+  _initRangeFallback() {
+    if (typeof CSS !== 'undefined' && CSS.supports && CSS.supports('accent-color', 'auto')) return;
+    document.querySelectorAll('input[type="range"]').forEach((slider) => {
+      const update = () => {
+        const min = Number(slider.min) || 0;
+        const max = Number(slider.max) || 100;
+        const pct = ((Number(slider.value) - min) / Math.max(0.001, max - min)) * 100;
+        slider.style.setProperty('--progress', pct.toFixed(1) + '%');
+      };
+      update();
+      slider.addEventListener('input', update);
+    });
+  }
+
+  hideAllScreens() {
+    const ids = [
+      'loading-screen', 'menu-screen', 'skins-screen', 'loadout-screen',
+      'match-config-screen', 'settings-screen', 'pause-screen', 'gameover-screen'
+    ];
+    for (const id of ids) {
+      const el = vfEl(id);
+      if (el) el.hidden = true;
+    }
+    if (this.game && this.game.closeArmoryPreview) {
+      this.game.closeArmoryPreview();
+    }
+  }
+
+  showScreen(id) {
+    this.hideAllScreens();
+    const target = vfEl(id);
+    if (target) target.hidden = false;
+    if (id !== 'skins-screen' && this.game.closeArmoryPreview) {
+      this.game.closeArmoryPreview();
+    }
+    if (id === 'menu-screen') {
+      if (this.game.match && this.game.match.state !== 'playing') this.game.match.state = 'menu';
+      if (this.game.hud) this.game.hud.setVisible(false);
+      this.setTouchGameplayVisible(false);
+      if (this.game.armory) this.game.armory.syncUI();
+      const mapRef = this.game.map || this.game.arena;
+      if (mapRef && mapRef.setSafeZonesActive) mapRef.setSafeZonesActive(false);
+    }
+  }
+
+  /* ----- Cinematic Loading Sequence ----- */
+  runLoadingSequence(onComplete) {
+    const screen = vfEl('loading-screen');
+    const bar = vfEl('loading-bar');
+    const pb = vfEl('loading-progressbar');
+    const pctEl = vfEl('loading-pct');
+    const phaseEl = vfEl('loading-phase');
+    const canvas = vfEl('loading-bg-canvas');
+    if (screen) screen.hidden = false;
+
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const durationMs = reduceMotion ? 750 : 3000;
+    const phases = [
+      [0.00, 'INICIALIZANDO MOTOR 3D...'],
+      [0.24, 'GENERANDO TEXTURAS PBR Y ARENA...'],
+      [0.50, 'CALIBRANDO ARMAS Y BALÍSTICA...'],
+      [0.72, 'INICIANDO BOTS TÁCTICOS IA...'],
+      [0.88, 'CARGANDO ARMERÍA Y SKINS...'],
+      [0.98, 'LISTO PARA DESPLIEGUE']
+    ];
+
+    const ctx = canvas ? canvas.getContext('2d') : null;
+    const particles = [];
+    for (let i = 0; i < 42; i++) {
+      particles.push({
+        x: Math.random(),
+        y: Math.random(),
+        r: 1 + Math.random() * 2.2,
+        vx: (Math.random() - 0.5) * 0.015,
+        vy: -0.01 - Math.random() * 0.02,
+        a: 0.25 + Math.random() * 0.5
+      });
+    }
+
+    const startTime = performance.now();
+    const renderFrame = (now) => {
+      const elapsed = now - startTime;
+      const p = vfClamp(elapsed / durationMs, 0, 1);
+      const eased = 1 - Math.pow(1 - p, 2.2);
+
+      if (bar) bar.style.transform = `scaleX(${Math.max(0.02, eased)})`;
+      const pct = Math.round(eased * 100);
+      if (pctEl) pctEl.textContent = pct + '%';
+      if (pb) pb.setAttribute('aria-valuenow', String(pct));
+
+      if (phaseEl) {
+        let label = phases[0][1];
+        for (const [threshold, txt] of phases) {
+          if (eased >= threshold) label = txt;
+        }
+        phaseEl.textContent = label;
+      }
+
+      if (ctx && canvas) {
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const w = Math.floor(window.innerWidth * dpr);
+        const h = Math.floor(window.innerHeight * dpr);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        ctx.clearRect(0, 0, w, h);
+        const cx = w * 0.5;
+        const cy = h * 0.48;
+        const maxR = Math.min(w, h) * 0.48;
+
+        // Tactical grid
+        ctx.strokeStyle = 'rgba(229, 216, 184, 0.045)';
+        ctx.lineWidth = Math.max(1, dpr);
+        const step = Math.round(48 * dpr);
+        ctx.beginPath();
+        for (let x = 0; x < w; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+        for (let y = 0; y < h; y += step) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+        ctx.stroke();
+
+        // Concentric radar rings
+        ctx.strokeStyle = 'rgba(242, 188, 79, 0.14)';
+        for (let i = 1; i <= 4; i++) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, (maxR * i) / 4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Radar sweep wedge
+        if (!reduceMotion) {
+          const ang = (elapsed * 0.0014) % (Math.PI * 2);
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(ang);
+          const grad = ctx.createLinearGradient(0, 0, maxR, 0);
+          grad.addColorStop(0, 'rgba(242, 188, 79, 0.22)');
+          grad.addColorStop(1, 'rgba(242, 188, 79, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.arc(0, 0, maxR, -0.45, 0.08);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Drifting particles
+        for (const pt of particles) {
+          if (!reduceMotion) {
+            pt.x = (pt.x + pt.vx * 0.016 + 1) % 1;
+            pt.y = (pt.y + pt.vy * 0.016 + 1) % 1;
+          }
+          ctx.fillStyle = `rgba(242, 188, 79, ${pt.a})`;
+          ctx.beginPath();
+          ctx.arc(pt.x * w, pt.y * h, pt.r * dpr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      if (p < 1) {
+        this._loadingRaf = requestAnimationFrame(renderFrame);
+      } else {
+        if (screen) screen.classList.add('is-leaving');
+        setTimeout(() => {
+          if (screen) {
+            screen.hidden = true;
+            screen.classList.remove('is-leaving');
+          }
+          this.showScreen('menu-screen');
+          if (typeof onComplete === 'function') onComplete();
+        }, reduceMotion ? 60 : 420);
+      }
+    };
+
+    this._loadingRaf = requestAnimationFrame(renderFrame);
+  }
+
+  /* ----- Event Bindings ----- */
+  _bindMenu() {
+    const on = (id, fn) => { const el = vfEl(id); if (el) el.addEventListener('click', fn); };
+    on('btn-play-solo', () => this.showScreen('match-config-screen'));
+    on('btn-open-skins', () => this.openArmory());
+    on('btn-open-settings', () => {
+      this._returnScreen = 'menu-screen';
+      this.showScreen('settings-screen');
+    });
+    on('btn-pause-hud', () => this.game.match && this.game.match.pause());
+    on('btn-resume', () => this.game.match && this.game.match.resume());
+    on('btn-pause-settings', () => {
+      this._returnScreen = 'pause-screen';
+      this.showScreen('settings-screen');
+    });
+    on('btn-pause-menu', () => this.showScreen('menu-screen'));
+    on('btn-go-rematch', () => {
+      this.hideAllScreens();
+      if (this.game.match) {
+        this.game.match.startMatch({
+          mode: this.game.match.mode,
+          difficulty: this.game.match.difficulty,
+          botCount: this.game.match.botCount
+        });
+      }
+    });
+    on('btn-go-menu', () => this.showScreen('menu-screen'));
+  }
+
+  openArmory() {
+    this.showScreen('skins-screen');
+    this._renderArmoryWeaponTabs();
+    this._renderArmorySkins();
+    this._renderArmoryOptics();
+    this._renderArmoryGrenades();
+    this._setArmoryTab(this._armoryTab || 'skins');
+    if (this._armoryTab !== 'grenades') {
+      this._selectArmoryWeapon(this._armoryWeaponIdx);
+    }
+    if (this.game.armory) this.game.armory.syncUI();
+  }
+
+  _setArmoryTab(tab) {
+    this._armoryTab = (tab === 'optics' || tab === 'grenades') ? tab : 'skins';
+    const bS = vfEl('btn-armory-tab-skins');
+    const bO = vfEl('btn-armory-tab-optics');
+    const bG = vfEl('btn-armory-tab-grenades');
+    const gS = vfEl('armory-skins-grid');
+    const gO = vfEl('armory-optics-grid');
+    const gG = vfEl('armory-grenades-grid');
+    const wTabs = vfEl('armory-weapon-tabs');
+    if (bS) { bS.classList.toggle('is-active', this._armoryTab === 'skins'); bS.setAttribute('aria-selected', String(this._armoryTab === 'skins')); }
+    if (bO) { bO.classList.toggle('is-active', this._armoryTab === 'optics'); bO.setAttribute('aria-selected', String(this._armoryTab === 'optics')); }
+    if (bG) { bG.classList.toggle('is-active', this._armoryTab === 'grenades'); bG.setAttribute('aria-selected', String(this._armoryTab === 'grenades')); }
+    if (gS) gS.hidden = this._armoryTab !== 'skins';
+    if (gO) gO.hidden = this._armoryTab !== 'optics';
+    if (gG) gG.hidden = this._armoryTab !== 'grenades';
+    if (wTabs) wTabs.hidden = this._armoryTab === 'grenades';
+
+    if (this._armoryTab === 'grenades') {
+      this._renderArmoryGrenades();
+      const armory = this.game.armory;
+      const gt = (armory && armory.equippedGrenade) || 'frag';
+      const gs = (armory && armory.grenadeSkin) || 'default';
+      this._previewArmoryGrenade(gt, gt === 'frag' ? gs : 'default');
+    } else if (this.game.openArmoryPreview) {
+      this._selectArmoryWeapon(this._armoryWeaponIdx);
+    }
+  }
+
+  _previewArmoryGrenade(type, skinId) {
+    const safeType = (type === 'smoke' || type === 'molotov') ? type : 'frag';
+    const safeSkin = (safeType === 'frag' && skinId === 'navidad') ? 'navidad' : 'default';
+    const nm = vfEl('armory-weapon-name');
+    const rl = vfEl('armory-weapon-role');
+    const op = vfEl('armory-weapon-optic');
+    if (safeType === 'smoke') {
+      if (nm) nm.textContent = 'HUMO M18';
+      if (rl) rl.textContent = 'ARROJADIZO · CORTINA';
+      if (op) op.textContent = 'BLOQUEA VISIÓN 11s';
+    } else if (safeType === 'molotov') {
+      if (nm) nm.textContent = 'MOLOTOV';
+      if (rl) rl.textContent = 'ARROJADIZO · INCENDIARIO';
+      if (op) op.textContent = 'FUEGO EN ÁREA 7.5s';
+    } else if (safeSkin === 'navidad') {
+      if (nm) nm.textContent = 'HIELO NAVIDAD';
+      if (rl) rl.textContent = 'SKIN ESPECIAL · FRAG';
+      if (op) op.textContent = 'ESTELA Y EXPLOSIÓN GÉLIDA';
+    } else {
+      if (nm) nm.textContent = 'FRAG M67';
+      if (rl) rl.textContent = 'ARROJADIZO · EXPLOSIVO';
+      if (op) op.textContent = 'FRAGMENTACIÓN ESTÁNDAR';
+    }
+    if (this.game.openArmoryGrenadePreview) {
+      this.game.openArmoryGrenadePreview(safeType, safeSkin);
+    }
+  }
+
+  _renderArmoryGrenades() {
+    const grid = vfEl('armory-grenades-grid');
+    if (!grid || !this.game.armory) return;
+    vfClearChildren(grid);
+    const armory = this.game.armory;
+    const eqType = armory.equippedGrenade || 'frag';
+    const eqSkin = armory.grenadeSkin || 'default';
+    const cards = [
+      { id: 'frag_std', type: 'frag', skin: 'default', name: 'Frag M67', sub: 'EXPLOSIVA', tag: 'ESTÁNDAR', thumbCls: 'gren-thumb-frag', cardCls: '' },
+      { id: 'frag_xmas', type: 'frag', skin: 'navidad', name: 'Hielo Navidad', sub: 'SKIN FRAG', tag: 'PRUEBA', thumbCls: 'gren-thumb-xmas', cardCls: ' gren-card-xmas' },
+      { id: 'smoke', type: 'smoke', skin: 'default', name: 'Humo M18', sub: 'TÁCTICA', tag: 'CORTINA', thumbCls: 'gren-thumb-smoke', cardCls: '' },
+      { id: 'molotov', type: 'molotov', skin: 'default', name: 'Molotov', sub: 'INCENDIARIA', tag: 'FUEGO', thumbCls: 'gren-thumb-molotov', cardCls: '' }
+    ];
+    for (const c of cards) {
+      const isActive = (c.type === 'frag')
+        ? (eqType === 'frag' && eqSkin === c.skin)
+        : (eqType === c.type);
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'optic-card' + c.cardCls + (isActive ? ' is-equipped' : '');
+      card.dataset.grenCard = c.id;
+
+      const thumb = document.createElement('div');
+      thumb.className = 'gren-thumb-badge ' + c.thumbCls;
+      thumb.appendChild(vfCreateGrenadeSvg(c.id, 34));
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'optic-card-name';
+      nameEl.textContent = c.name;
+
+      const meta = document.createElement('div');
+      meta.className = 'optic-card-meta';
+      const subEl = document.createElement('span');
+      subEl.textContent = c.sub;
+      const stEl = document.createElement('span');
+      stEl.textContent = isActive ? 'ACTIVA' : c.tag;
+      meta.append(subEl, stEl);
+
+      card.append(thumb, nameEl, meta);
+      card.addEventListener('click', () => {
+        if (c.type === 'frag') {
+          armory.equipGrenadeSkin(c.skin);
+        }
+        armory.equipGrenade(c.type);
+        this._previewArmoryGrenade(c.type, c.skin);
+        this._renderArmoryGrenades();
+        if (this.game.hud && this.game.hud.showToast) {
+          this.game.hud.showToast(`Granada equipada: ${c.name}`, false, 1.8);
+        }
+      });
+      grid.appendChild(card);
+    }
+  }
+
+  _syncGrenadeSelectors() {
+    const armory = this.game && this.game.armory;
+    if (!armory) return;
+    const gt = armory.equippedGrenade || 'frag';
+    const gs = armory.grenadeSkin || 'default';
+    document.querySelectorAll('#loadout-grenade-row .loadout-gren-btn[data-gren]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.gren === gt);
+    });
+    document.querySelectorAll('#admin-gren-grid [data-agren]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.agren === gt);
+    });
+    const xBtn = vfEl('btn-admin-gren-skin');
+    const xLbl = vfEl('admin-gren-skin-lbl');
+    if (xBtn) {
+      const on = gs === 'navidad';
+      xBtn.classList.toggle('is-active', on);
+      if (xLbl) {
+        xLbl.textContent = on ? 'Granada Navidad: ON' : 'Granada Navidad: OFF';
+      }
+    }
+    const gG = vfEl('armory-grenades-grid');
+    if (gG && !gG.hidden) {
+      this._renderArmoryGrenades();
+    }
+  }
+
+  _bindArmory() {
+    const closeBtn = vfEl('btn-close-skins');
+    if (closeBtn) closeBtn.addEventListener('click', () => this.showScreen('menu-screen'));
+    const tabS = vfEl('btn-armory-tab-skins');
+    if (tabS) tabS.addEventListener('click', () => this._setArmoryTab('skins'));
+    const tabO = vfEl('btn-armory-tab-optics');
+    if (tabO) tabO.addEventListener('click', () => { this._setArmoryTab('optics'); this._renderArmoryOptics(); });
+    const tabG = vfEl('btn-armory-tab-grenades');
+    if (tabG) tabG.addEventListener('click', () => this._setArmoryTab('grenades'));
+
+    const stage = vfEl('armory-stage-touch');
+    if (stage) {
+      let dragging = false;
+      let lastX = 0;
+      let lastY = 0;
+      stage.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        stage.setPointerCapture(e.pointerId);
+      });
+      stage.addEventListener('pointermove', (e) => {
+        if (!dragging || !this.game.armoryPreview) return;
+        this.game.armoryPreview.yaw += (e.clientX - lastX) * 0.012;
+        this.game.armoryPreview.pitch = vfClamp(this.game.armoryPreview.pitch + (e.clientY - lastY) * 0.007, -0.55, 0.55);
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+      const stop = () => { dragging = false; };
+      stage.addEventListener('pointerup', stop);
+      stage.addEventListener('pointercancel', stop);
+    }
+  }
+
+  _selectArmoryWeapon(idx) {
+    const specs = (typeof WEAPON_SPECS !== 'undefined') ? WEAPON_SPECS : [];
+    const safe = Math.max(0, Math.min(specs.length - 1, Number(idx) || 0));
+    this._armoryWeaponIdx = safe;
+    document.querySelectorAll('#armory-weapon-tabs .armory-wtab').forEach((b) => {
+      b.classList.toggle('is-active', Number(b.dataset.widx) === safe);
+    });
+    const sp = specs[safe];
+    const nm = vfEl('armory-weapon-name');
+    const rl = vfEl('armory-weapon-role');
+    if (nm && sp) nm.textContent = sp.id;
+    if (rl && sp) rl.textContent = sp.label;
+    this._updateArmoryOpticLabel();
+    this._renderArmoryOptics();
+    if (this.game.openArmoryPreview) {
+      this.game.openArmoryPreview(safe);
+    }
+  }
+
+  _updateArmoryOpticLabel() {
+    const el = vfEl('armory-weapon-optic');
+    if (!el || !this.game.armory || typeof getOpticMeta !== 'function') return;
+    const oMeta = getOpticMeta(this.game.armory.getOpticId(this._armoryWeaponIdx));
+    el.textContent = `MIRA: ${oMeta.name} (${oMeta.mag})`;
+  }
+
+  _renderArmoryOptics() {
+    const grid = vfEl('armory-optics-grid');
+    if (!grid || typeof OPTIC_CATALOG === 'undefined' || !this.game.armory) return;
+    vfClearChildren(grid);
+    const curOpticId = this.game.armory.getOpticId(this._armoryWeaponIdx);
+    for (const o of OPTIC_CATALOG) {
+      const isEq = o.id === curOpticId;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'optic-card' + (isEq ? ' is-equipped' : '');
+      card.dataset.opticId = o.id;
+
+      const thumb = document.createElement('canvas');
+      thumb.className = 'optic-thumb';
+      thumb.width = 104; thumb.height = 56;
+      if (typeof drawOpticReticle === 'function') {
+        drawOpticReticle(o.id, thumb.getContext('2d'), 104, 56, { brightness: 1.05 });
+      }
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'optic-card-name';
+      nameEl.textContent = o.name;
+
+      const meta = document.createElement('div');
+      meta.className = 'optic-card-meta';
+      const magEl = document.createElement('span');
+      magEl.textContent = o.mag;
+      const stEl = document.createElement('span');
+      stEl.textContent = isEq ? 'ACTIVA' : 'EQUIPAR';
+      meta.append(magEl, stEl);
+
+      card.append(thumb, nameEl, meta);
+      card.addEventListener('click', () => {
+        this.game.armory.equipOptic(this._armoryWeaponIdx, o.id);
+        this._updateArmoryOpticLabel();
+        this._renderArmoryOptics();
+        if (this.game.reframeArmoryPreview) this.game.reframeArmoryPreview();
+        if (this.game.hud && this.game.hud.showToast) {
+          this.game.hud.showToast(`Mira equipada: ${o.name}`, false, 1.8);
+        }
+      });
+      grid.appendChild(card);
+    }
+  }
+
+  _renderArmoryWeaponTabs() {
+    const wrap = vfEl('armory-weapon-tabs');
+    if (!wrap) return;
+    vfClearChildren(wrap);
+    const specs = (typeof WEAPON_SPECS !== 'undefined') ? WEAPON_SPECS : [];
+    specs.forEach((sp, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'armory-wtab' + (i === this._armoryWeaponIdx ? ' is-active' : '');
+      btn.dataset.widx = String(i);
+      btn.textContent = sp.shortLabel || sp.id;
+      btn.addEventListener('click', () => this._selectArmoryWeapon(i));
+      wrap.appendChild(btn);
+    });
+  }
+
+  _renderArmorySkins() {
+    const grid = vfEl('armory-skins-grid');
+    if (!grid || !this.game.armory) return;
+    vfClearChildren(grid);
+    const cat = this.game.armory.getCatalog();
+    const equipped = this.game.armory.equippedSkin;
+    const texSrc = (typeof NANO_BANANA_TEXTURES !== 'undefined') ? NANO_BANANA_TEXTURES : {};
+    const testUnlocked = (typeof VF_TEST_UNLOCK_ALL_SKINS !== 'undefined') && VF_TEST_UNLOCK_ALL_SKINS;
+
+    for (const sk of cat) {
+      const isEq = sk.id === equipped;
+      const unlocked = this.game.armory.isUnlocked(sk.id);
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'skin-card' + (isEq ? ' is-equipped' : '');
+      card.dataset.skinId = sk.id;
+
+      const thumb = document.createElement('div');
+      thumb.className = 'skin-thumb';
+      if (sk.texKey && texSrc[sk.texKey]) {
+        thumb.style.backgroundImage = `url(${texSrc[sk.texKey]})`;
+      } else {
+        thumb.style.background = 'linear-gradient(135deg, #32393e 0%, #525d44 52%, #b9a47c 100%)';
+      }
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'skin-card-name';
+      nameEl.textContent = sk.name;
+
+      const meta = document.createElement('div');
+      meta.className = 'skin-card-meta';
+      const priceEl = document.createElement('span');
+      priceEl.textContent = sk.price > 0 ? `${sk.price} MC` : 'GRATIS';
+      const tagEl = document.createElement('span');
+      tagEl.textContent = sk.price > 0 && testUnlocked ? 'PRUEBA' : (unlocked ? 'OK' : 'BLOQ.');
+      meta.append(priceEl, tagEl);
+
+      const st = document.createElement('div');
+      st.className = 'skin-card-state';
+      st.textContent = isEq ? 'EQUIPADA' : (unlocked ? 'EQUIPAR' : `COMPRAR ${sk.price}`);
+
+      card.append(thumb, nameEl, meta, st);
+      card.addEventListener('click', () => {
+        if (this.game.armory.equipSkin(sk.id)) {
+          this._renderArmorySkins();
+          if (this.game.hud && this.game.hud.showToast) {
+            this.game.hud.showToast(`Skin equipada: ${sk.name}`, false, 1.8);
+          }
+        } else if (this.game.hud && this.game.hud.showToast) {
+          this.game.hud.showToast('Monedas insuficientes', true, 2.0);
+        }
+      });
+      grid.appendChild(card);
+    }
+  }
+
+  _bindLoadoutPicker() {
+    const confirmBtn = vfEl('btn-loadout-confirm');
+    if (confirmBtn) {
+      confirmBtn.addEventListener('click', () => {
+        if (this.game.match && this.game.match.state === 'loadout') {
+          this.game.match.confirmLoadout(this._loadoutDraft);
+        }
+      });
+    }
+    document.querySelectorAll('#loadout-grenade-row .loadout-gren-btn[data-gren]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (this.game.armory && this.game.armory.equipGrenade) {
+          this.game.armory.equipGrenade(btn.dataset.gren);
+        }
+        this._syncGrenadeSelectors();
+      });
+    });
+  }
+
+  openLoadoutPicker(initialSlots = [0, 1], seconds = 15) {
+    this._loadoutDraft = Array.isArray(initialSlots) ? initialSlots.slice(0, 2) : [0, 1];
+    this.showScreen('loadout-screen');
+    this._renderLoadoutGrid();
+    this._syncGrenadeSelectors();
+    this.updateLoadoutTimer(seconds, seconds);
+  }
+
+  updateLoadoutTimer(left, total = 15) {
+    const tEl = vfEl('loadout-timer-val');
+    if (tEl) tEl.textContent = `${Math.ceil(Math.max(0, left))}s`;
+    const bar = vfEl('loadout-timer-bar');
+    if (bar) bar.style.transform = `scaleX(${vfClamp(left / Math.max(1, total), 0, 1)})`;
+  }
+
+  _renderLoadoutGrid() {
+    const grid = vfEl('loadout-weapons-grid');
+    const specs = (typeof WEAPON_SPECS !== 'undefined') ? WEAPON_SPECS : [];
+    const s0 = vfEl('loadout-slot-0');
+    const s1 = vfEl('loadout-slot-1');
+    const cBtn = vfEl('btn-loadout-confirm');
+    const idx0 = this._loadoutDraft[0];
+    const idx1 = this._loadoutDraft[1];
+    if (s0) {
+      s0.textContent = idx0 !== undefined && specs[idx0] ? `1 · ${specs[idx0].shortLabel}` : '1 · Vacía';
+      s0.classList.toggle('is-filled', idx0 !== undefined);
+    }
+    if (s1) {
+      s1.textContent = idx1 !== undefined && specs[idx1] ? `2 · ${specs[idx1].shortLabel}` : '2 · Vacía';
+      s1.classList.toggle('is-filled', idx1 !== undefined);
+    }
+    if (cBtn) {
+      cBtn.textContent = `DESPLEGAR (${this._loadoutDraft.length}/2)`;
+    }
+    if (!grid) return;
+    vfClearChildren(grid);
+
+    specs.forEach((sp, i) => {
+      const slotPos = this._loadoutDraft.indexOf(i);
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'loadout-wcard' + (slotPos >= 0 ? ' is-selected' : '');
+      card.dataset.widx = String(i);
+
+      if (slotPos >= 0) {
+        const badge = document.createElement('span');
+        badge.className = 'loadout-slot-badge';
+        badge.textContent = String(slotPos + 1);
+        card.appendChild(badge);
+      }
+
+      const top = document.createElement('div');
+      top.className = 'loadout-wcard-top';
+      const nm = document.createElement('span');
+      nm.className = 'loadout-wname';
+      nm.textContent = sp.id;
+      const rl = document.createElement('span');
+      rl.className = 'loadout-wrole';
+      rl.textContent = sp.label;
+      top.append(nm, rl);
+      card.appendChild(top);
+
+      const st = sp.stats || { dmg: 50, rof: 50, mob: 50 };
+      for (const [lbl, val] of [['DAÑO', st.dmg], ['CAD.', st.rof], ['MOV.', st.mob]]) {
+        const row = document.createElement('div');
+        row.className = 'loadout-stat-row';
+        const lSpan = document.createElement('span');
+        lSpan.textContent = lbl;
+        const track = document.createElement('div');
+        track.className = 'loadout-stat-track';
+        const fill = document.createElement('div');
+        fill.className = 'loadout-stat-fill';
+        fill.style.width = `${vfClamp(val, 10, 100)}%`;
+        track.appendChild(fill);
+        row.append(lSpan, track);
+        card.appendChild(row);
+      }
+
+      card.addEventListener('click', () => {
+        const pos = this._loadoutDraft.indexOf(i);
+        if (pos >= 0) {
+          this._loadoutDraft.splice(pos, 1);
+        } else if (this._loadoutDraft.length < 2) {
+          this._loadoutDraft.push(i);
+        } else {
+          this._loadoutDraft.shift();
+          this._loadoutDraft.push(i);
+        }
+        if (this.game.match) this.game.match.selectedLoadout = this._loadoutDraft.slice(0, 2);
+        this._renderLoadoutGrid();
+      });
+
+      grid.appendChild(card);
+    });
+  }
+
+  _syncMatchConfigUI() {
+    const isAdmin = this.matchConfig.mode === 'admin';
+    const hint = vfEl('cfg-admin-hint');
+    const diff = vfEl('cfg-diff-field');
+    const bots = vfEl('cfg-bots-field');
+    const start = vfEl('btn-start-match');
+    if (hint) hint.hidden = !isAdmin;
+    if (diff) diff.hidden = isAdmin;
+    if (bots) bots.hidden = isAdmin;
+    if (start) start.textContent = isAdmin ? 'ENTRAR AL MODO ADMIN' : 'ELEGIR 2 ARMAS Y DESPLEGAR';
+  }
+
+  _bindMatchConfig() {
+    const back = vfEl('btn-back-match-config');
+    if (back) back.addEventListener('click', () => this.showScreen('menu-screen'));
+    document.querySelectorAll('#match-config-screen [data-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.matchConfig.mode = btn.dataset.mode;
+        document.querySelectorAll('#match-config-screen [data-mode]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        this._syncMatchConfigUI();
+      });
+    });
+    this._syncMatchConfigUI();
+    document.querySelectorAll('#match-config-screen [data-diff]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.matchConfig.difficulty = btn.dataset.diff;
+        document.querySelectorAll('#match-config-screen [data-diff]').forEach((b) => b.classList.toggle('is-active', b === btn));
+      });
+    });
+    const slider = vfEl('cfg-bots-slider');
+    const val = vfEl('cfg-bots-val');
+    if (slider) {
+      slider.addEventListener('input', () => {
+        this.matchConfig.botCount = Number(slider.value) || 6;
+        if (val) val.textContent = String(this.matchConfig.botCount);
+      });
+    }
+    const start = vfEl('btn-start-match');
+    if (start) {
+      start.addEventListener('click', () => {
+        this.enterFullscreen();
+        this.hideAllScreens();
+        if (this.game.match) {
+          this.game.match.startMatch({
+            mode: this.matchConfig.mode,
+            difficulty: this.matchConfig.difficulty,
+            botCount: this.matchConfig.botCount,
+            // offline solo/TDM/waves
+          });
+        }
+      });
+    }
+  }
+
+  _bindSettings() {
+    const close = vfEl('btn-close-settings');
+    if (close) close.addEventListener('click', () => this.showScreen(this._returnScreen || 'menu-screen'));
+
+    document.querySelectorAll('#settings-screen [data-gfx]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.settings.graphics = b.dataset.gfx;
+        this._saveSettings();
+        this._applySettings();
+      });
+    });
+    document.querySelectorAll('#settings-screen [data-crosshair]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.settings.crosshair = b.dataset.crosshair;
+        this._saveSettings();
+        this._applySettings();
+      });
+    });
+    document.querySelectorAll('#settings-screen [data-aim-assist]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.settings.aimAssist = b.dataset.aimAssist;
+        this._saveSettings();
+        this._applySettings();
+      });
+    });
+    const bindRange = (id, key) => {
+      const el = vfEl(id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        this.settings[key] = Number(el.value);
+        this._saveSettings();
+        this._applySettings();
+      });
+    };
+    bindRange('set-fov', 'fov');
+    bindRange('set-sens', 'sensitivity');
+    bindRange('set-volume', 'volume');
+
+    const bindChk = (id, key) => {
+      const el = vfEl(id);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        this.settings[key] = Boolean(el.checked);
+        this._saveSettings();
+        this._applySettings();
+      });
+    };
+    bindChk('set-sound', 'sound');
+    bindChk('set-fps', 'showFps');
+    bindChk('set-invert-y', 'invertY');
+    bindChk('set-auto-fps', 'autoFps');
+
+    const editTouch = vfEl('btn-edit-touch');
+    if (editTouch) editTouch.addEventListener('click', () => this.startTouchEditor());
+  }
+
+  _bindFullscreen() {
+    const bind = (id) => {
+      const el = vfEl(id);
+      if (el) el.addEventListener('click', () => this.toggleFullscreen());
+    };
+    bind('btn-fullscreen-menu');
+    bind('btn-fullscreen-hud');
+    bind('btn-fullscreen-settings');
+
+    const onChange = () => {
+      this._syncFullscreenButtons();
+      if (this.game.gfx && this.game.gfx.onResize) {
+        this.game.gfx.onResize();
+        setTimeout(() => { if (this.game.gfx && this.game.gfx.onResize) this.game.gfx.onResize(); }, 140);
+      }
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    document.addEventListener('webkitfullscreenchange', onChange);
+    this._syncFullscreenButtons();
+  }
+
+  _isFullscreenActive() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  _syncFullscreenButtons() {
+    const active = this._isFullscreenActive();
+    const label = active ? 'SALIR PANTALLA COMPLETA' : 'PANTALLA COMPLETA';
+    const menuBtn = vfEl('btn-fullscreen-menu');
+    if (menuBtn) menuBtn.textContent = label;
+    const setBtn = vfEl('btn-fullscreen-settings');
+    if (setBtn) setBtn.textContent = label;
+    const hudBtn = vfEl('btn-fullscreen-hud');
+    if (hudBtn) {
+      hudBtn.setAttribute('aria-label', label);
+      hudBtn.title = label;
+      hudBtn.classList.toggle('is-fs', active);
+    }
+  }
+
+  async enterFullscreen() {
+    const root = document.documentElement;
+    try {
+      if (!this._isFullscreenActive()) {
+        if (root.requestFullscreen) {
+          await root.requestFullscreen({ navigationUI: 'hide' });
+        } else if (root.webkitRequestFullscreen) {
+          root.webkitRequestFullscreen();
+        } else {
+          try { window.scrollTo(0, 1); } catch { /* ignore */ }
+          if (this.game.hud) {
+            this.game.hud.showToast('En iOS: Compartir → Añadir a pantalla de inicio para pantalla completa', false, 4.0);
+          }
+          return false;
+        }
+      }
+      if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(() => {});
+      }
+      return true;
+    } catch {
+      try { window.scrollTo(0, 1); } catch { /* ignore */ }
+      if (/iPad|iPhone|iPod/i.test(navigator.userAgent || '') && this.game.hud) {
+        this.game.hud.showToast('En iOS: Compartir → Añadir a pantalla de inicio para pantalla completa', false, 4.0);
+      }
+      return false;
+    }
+  }
+
+  async toggleFullscreen() {
+    if (this._isFullscreenActive()) {
+      try {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } catch { /* ignore */ }
+    } else {
+      await this.enterFullscreen();
+    }
+    this._syncFullscreenButtons();
+  }
+
+  setTouchGameplayVisible(show) {
+    const tc = vfEl('touch-controls');
+    if (!tc || this.hudEditing) return;
+    tc.hidden = !show;
+  }
+
+  _bindGlobalKeys() {
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') {
+        if (this.hudEditing) {
+          this.cancelTouchEditor();
+          return;
+        }
+        const sk = vfEl('skins-screen');
+        if (sk && !sk.hidden) {
+          this.showScreen('menu-screen');
+          return;
+        }
+        const ap = vfEl('admin-panel');
+        if (ap && !ap.hidden) {
+          ap.hidden = true;
+          return;
+        }
+        if (this.game.match) {
+          if (this.game.match.state === 'playing') this.game.match.pause();
+          else if (this.game.match.state === 'paused') this.game.match.resume();
+        }
+      }
+    });
+  }
+
+  /* ----- Touch Controls v2 + Drag-and-Drop Editor (8 controls) ----- */
+  _loadTouchLayout() {
+    try {
+      const raw = localStorage.getItem(VF_TOUCH_LAYOUT_KEY);
+      this._savedTouchLayout = raw ? JSON.parse(raw) : {};
+    } catch {
+      this._savedTouchLayout = {};
+    }
+    this._applyTouchLayout(this._savedTouchLayout);
+  }
+
+  _applyTouchLayout(layout) {
+    if (!layout || typeof layout !== 'object') return;
+    document.querySelectorAll('#touch-controls .touch-editable').forEach((el) => {
+      const key = el.dataset.ctrl;
+      const pos = layout[key];
+      if (pos && Number.isFinite(pos.left) && Number.isFinite(pos.top)) {
+        el.style.left = pos.left + 'px';
+        el.style.top = pos.top + 'px';
+        el.style.right = 'auto';
+        el.style.bottom = 'auto';
+      } else {
+        el.style.left = '';
+        el.style.top = '';
+        el.style.right = '';
+        el.style.bottom = '';
+      }
+    });
+  }
+
+  startTouchEditor() {
+    this.hudEditing = true;
+    this._tempTouchLayout = Object.assign({}, this._savedTouchLayout);
+    this.hideAllScreens();
+    const tc = vfEl('touch-controls'); if (tc) { tc.hidden = false; tc.classList.add('is-hud-editing'); }
+    const bar = vfEl('hud-editor-bar'); if (bar) bar.hidden = false;
+  }
+
+  saveTouchEditor() {
+    this.hudEditing = false;
+    this._savedTouchLayout = Object.assign({}, this._tempTouchLayout);
+    try { localStorage.setItem(VF_TOUCH_LAYOUT_KEY, JSON.stringify(this._savedTouchLayout)); } catch { /* ignore */ }
+    const tc = vfEl('touch-controls'); if (tc) tc.classList.remove('is-hud-editing');
+    const bar = vfEl('hud-editor-bar'); if (bar) bar.hidden = true;
+    this.showScreen('settings-screen');
+  }
+
+  cancelTouchEditor() {
+    this.hudEditing = false;
+    this._applyTouchLayout(this._savedTouchLayout);
+    const tc = vfEl('touch-controls'); if (tc) tc.classList.remove('is-hud-editing');
+    const bar = vfEl('hud-editor-bar'); if (bar) bar.hidden = true;
+    this.showScreen('settings-screen');
+  }
+
+  _bindTouchControls() {
+    const tc = vfEl('touch-controls');
+    if (tc) tc.hidden = true;
+
+    document.querySelectorAll('#hud-weapon-slots .weapon-slot').forEach((slotEl) => {
+      slotEl.addEventListener('click', () => {
+        if (!this.game.player || !this.game.player.alive) return;
+        if (this.game.weapons && this.game.weapons.switchSlot) {
+          this.game.weapons.switchSlot(Number(slotEl.dataset.slot) || 0);
+        }
+      });
+    });
+
+    const specNext = vfEl('btn-spec-next');
+    if (specNext) {
+      specNext.addEventListener('click', () => {
+        if (this.game.player && this.game.player.cycleSpectateTarget) this.game.player.cycleSpectateTarget();
+      });
+    }
+
+    const grenRow = vfEl('hud-grenade-row');
+    if (grenRow) {
+      grenRow.addEventListener('click', () => {
+        if (this.game.player && this.game.player.alive && this.game.player.cycleGrenade) {
+          this.game.player.cycleGrenade();
+        }
+      });
+    }
+
+    const saveBtn = vfEl('btn-hud-save'); if (saveBtn) saveBtn.addEventListener('click', () => this.saveTouchEditor());
+    const cancelBtn = vfEl('btn-hud-cancel'); if (cancelBtn) cancelBtn.addEventListener('click', () => this.cancelTouchEditor());
+    const resetBtn = vfEl('btn-hud-reset');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        this._tempTouchLayout = {};
+        this._applyTouchLayout({});
+      });
+    }
+
+    // Drag editor for all 8 editable controls
+    document.querySelectorAll('#touch-controls .touch-editable').forEach((el) => {
+      let dragging = false;
+      let startX = 0, startY = 0, origL = 0, origT = 0;
+      el.addEventListener('pointerdown', (e) => {
+        if (!this.hudEditing) return;
+        dragging = true;
+        const rect = el.getBoundingClientRect();
+        startX = e.clientX; startY = e.clientY;
+        origL = rect.left; origT = rect.top;
+        el.setPointerCapture(e.pointerId);
+        e.stopPropagation();
+      });
+      el.addEventListener('pointermove', (e) => {
+        if (!dragging || !this.hudEditing) return;
+        const left = vfClamp(origL + (e.clientX - startX), 4, window.innerWidth - el.offsetWidth - 4);
+        const top = vfClamp(origT + (e.clientY - startY), 4, window.innerHeight - el.offsetHeight - 4);
+        el.style.left = left + 'px';
+        el.style.top = top + 'px';
+        el.style.right = 'auto';
+        el.style.bottom = 'auto';
+        this._tempTouchLayout[el.dataset.ctrl] = { left, top };
+      });
+      el.addEventListener('pointerup', () => { dragging = false; });
+    });
+
+    // Joystick movement
+    const joy = vfEl('touch-joystick');
+    const knob = vfEl('touch-stick-knob');
+    if (joy && knob) {
+      let joyId = null;
+      joy.addEventListener('pointerdown', (e) => {
+        if (this.hudEditing || !this.game.player || !this.game.player.alive) return;
+        joyId = e.pointerId;
+        joy.setPointerCapture(e.pointerId);
+      });
+      joy.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== joyId || this.hudEditing) return;
+        if (!this.game.player || !this.game.player.alive) {
+          joyId = null;
+          knob.style.transform = 'translate(0px, 0px)';
+          if (this.game.player) {
+            this.game.player.touchMoveX = 0;
+            this.game.player.touchMoveY = 0;
+          }
+          return;
+        }
+        const r = joy.getBoundingClientRect();
+        const dx = e.clientX - (r.left + r.width * 0.5);
+        const dy = e.clientY - (r.top + r.height * 0.5);
+        const maxD = r.width * 0.36;
+        const dist = Math.hypot(dx, dy);
+        const cl = dist > maxD ? maxD / dist : 1;
+        knob.style.transform = `translate(${dx * cl}px, ${dy * cl}px)`;
+        this.game.player.touchMoveX = vfClamp((dx * cl) / maxD, -1, 1);
+        this.game.player.touchMoveY = vfClamp((dy * cl) / maxD, -1, 1);
+      });
+      const endJoy = (e) => {
+        if (e.pointerId !== joyId) return;
+        joyId = null;
+        knob.style.transform = 'translate(0px, 0px)';
+        if (this.game.player) {
+          this.game.player.touchMoveX = 0;
+          this.game.player.touchMoveY = 0;
+        }
+      };
+      joy.addEventListener('pointerup', endJoy);
+      joy.addEventListener('pointercancel', endJoy);
+    }
+
+    // Touch look on canvas
+    let lookId = null, lx = 0, ly = 0;
+    window.addEventListener('touchstart', (e) => {
+      if (this.hudEditing || !this.game.match || this.game.match.state !== 'playing' || !this.game.player || !this.game.player.alive) return;
+      for (const t of e.changedTouches) {
+        if (t.clientX > window.innerWidth * 0.38 && !t.target.closest('#touch-joystick, .touch-btn, .weapon-slot, #btn-pause-hud, #btn-fullscreen-hud, #btn-hud-admin, #admin-panel, #hud-grenade-row, #spectator-bar')) {
+          lookId = t.identifier; lx = t.clientX; ly = t.clientY;
+        }
+      }
+    }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+      if (lookId === null || this.hudEditing) return;
+      if (!this.game.player || !this.game.player.alive) {
+        lookId = null;
+        return;
+      }
+      for (const t of e.changedTouches) {
+        if (t.identifier === lookId) {
+          this.game.player.applyLookDelta((t.clientX - lx) * 1.4, (t.clientY - ly) * 1.4);
+          lx = t.clientX; ly = t.clientY;
+        }
+      }
+    }, { passive: true });
+    window.addEventListener('touchend', (e) => {
+      for (const t of e.changedTouches) if (t.identifier === lookId) lookId = null;
+    }, { passive: true });
+
+    // Action buttons
+    const holdBtn = (id, onDown, onUp) => {
+      const b = vfEl(id);
+      if (!b) return;
+      b.addEventListener('pointerdown', () => {
+        if (!this.hudEditing && this.game.player && this.game.player.alive) {
+          b.classList.add('is-active');
+          onDown();
+        }
+      });
+      const end = () => { b.classList.remove('is-active'); if (onUp) onUp(); };
+      b.addEventListener('pointerup', end);
+      b.addEventListener('pointercancel', end);
+    };
+    holdBtn('btn-touch-fire', () => { if (this.game.player) this.game.player.touchFiring = true; }, () => { if (this.game.player) this.game.player.touchFiring = false; });
+    holdBtn('btn-touch-aim', () => { if (this.game.player) this.game.player.touchAiming = !this.game.player.touchAiming; });
+    holdBtn('btn-touch-jump', () => { if (this.game.player) this.game.player.touchJumpQueued = true; });
+    holdBtn('btn-touch-reload', () => { if (this.game.weapons && this.game.weapons.reload) this.game.weapons.reload(); });
+    holdBtn('btn-touch-weapon', () => { if (this.game.weapons && this.game.weapons.cycle) this.game.weapons.cycle(1); });
+    holdBtn('btn-touch-crouch', () => { if (this.game.player) this.game.player.toggleCrouchTouch(); });
+    holdBtn('btn-touch-grenade', () => { if (this.game.player) this.game.player.throwGrenade(); });
+  }
+
+  _syncAdminToggles() {
+    const st = (this.game && this.game.adminState) || {};
+    document.querySelectorAll('#admin-panel [data-atoggle]').forEach((btn) => {
+      btn.classList.toggle('is-active', Boolean(st[btn.dataset.atoggle]));
+    });
+    this._syncGrenadeSelectors();
+  }
+
+  _bindAdminPanel() {
+    const panel = vfEl('admin-panel');
+    const toggleBtn = vfEl('btn-hud-admin');
+    const closeBtn = vfEl('btn-close-admin');
+    if (toggleBtn && panel) {
+      toggleBtn.addEventListener('click', () => {
+        panel.hidden = !panel.hidden;
+        if (!panel.hidden) this._syncAdminToggles();
+      });
+    }
+    if (closeBtn && panel) {
+      closeBtn.addEventListener('click', () => { panel.hidden = true; });
+    }
+
+    const wGrid = vfEl('admin-weapons-grid');
+    const specs = (typeof WEAPON_SPECS !== 'undefined') ? WEAPON_SPECS : [];
+    if (wGrid) {
+      vfClearChildren(wGrid);
+      specs.forEach((sp, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'admin-chip';
+        b.dataset.awidx = String(i);
+        b.textContent = sp.shortLabel || sp.id;
+        b.addEventListener('click', () => {
+          if (this.game.weapons && this.game.weapons.switchTo) {
+            this.game.weapons.switchTo(i);
+            if (this.game.armory) this.game.weapons.applySkin(this.game.armory.equippedSkin);
+          }
+          wGrid.querySelectorAll('.admin-chip').forEach((c) => c.classList.toggle('is-active', Number(c.dataset.awidx) === i));
+          if (this.game.hud && this.game.hud.showToast) {
+            this.game.hud.showToast(`Arma: ${sp.id}`, false, 1.2);
+          }
+        });
+        wGrid.appendChild(b);
+      });
+    }
+
+    const oGrid = vfEl('admin-optics-grid');
+    const optics = (typeof OPTIC_CATALOG !== 'undefined') ? OPTIC_CATALOG : [];
+    if (oGrid) {
+      vfClearChildren(oGrid);
+      optics.forEach((o) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'admin-chip';
+        b.dataset.aoptic = o.id;
+        b.textContent = o.name.split(' ')[0];
+        b.title = o.name;
+        b.addEventListener('click', () => {
+          const wIdx = (this.game.weapons && Number.isFinite(this.game.weapons.activeIdx)) ? this.game.weapons.activeIdx : 0;
+          if (this.game.armory && this.game.armory.equipOptic) {
+            this.game.armory.equipOptic(wIdx, o.id);
+          }
+          oGrid.querySelectorAll('.admin-chip').forEach((c) => c.classList.toggle('is-active', c === b));
+          if (this.game.hud && this.game.hud.showToast) {
+            this.game.hud.showToast(`Mira: ${o.name}`, false, 1.2);
+          }
+        });
+        oGrid.appendChild(b);
+      });
+    }
+
+    const sGrid = vfEl('admin-skins-grid');
+    const skins = (typeof WEAPON_SKINS !== 'undefined') ? WEAPON_SKINS : [];
+    if (sGrid) {
+      vfClearChildren(sGrid);
+      skins.forEach((s) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'admin-chip';
+        b.dataset.askin = s.id;
+        b.textContent = s.name.split(' ')[0];
+        b.title = s.name;
+        b.addEventListener('click', () => {
+          if (this.game.armory && this.game.armory.equipSkin) {
+            this.game.armory.equipSkin(s.id);
+          }
+          sGrid.querySelectorAll('.admin-chip').forEach((c) => c.classList.toggle('is-active', c === b));
+          if (this.game.hud && this.game.hud.showToast) {
+            this.game.hud.showToast(`Skin: ${s.name}`, false, 1.2);
+          }
+        });
+        sGrid.appendChild(b);
+      });
+    }
+
+    const grenSkinBtn = vfEl('btn-admin-gren-skin');
+    if (grenSkinBtn) {
+      grenSkinBtn.addEventListener('click', () => {
+        if (!this.game.armory) return;
+        const next = this.game.armory.grenadeSkin === 'navidad' ? 'default' : 'navidad';
+        this.game.armory.equipGrenadeSkin(next);
+        this.game.armory.equipGrenade('frag');
+        this._syncGrenadeSelectors();
+        if (this.game.hud && this.game.hud.showToast) {
+          this.game.hud.showToast(next === 'navidad' ? 'Granada Navidad ACTIVADA' : 'Granada Estándar', false, 1.5);
+        }
+      });
+    }
+
+    document.querySelectorAll('#admin-gren-grid [data-agren]').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (this.game.armory && this.game.armory.equipGrenade) {
+          this.game.armory.equipGrenade(b.dataset.agren);
+        }
+        this._syncGrenadeSelectors();
+      });
+    });
+
+    const addGren = vfEl('btn-admin-add-gren');
+    if (addGren) {
+      addGren.addEventListener('click', () => {
+        if (this.game.player) {
+          this.game.player.grenades = Math.min(99, (this.game.player.grenades || 0) + 5);
+          if (this.game.hud && this.game.hud.showToast) this.game.hud.showToast('+5 Granadas', false, 1.1);
+        }
+      });
+    }
+
+    document.querySelectorAll('#admin-panel [data-atoggle]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const key = b.dataset.atoggle;
+        if (!this.game.adminState || !(key in this.game.adminState)) return;
+        this.game.adminState[key] = !this.game.adminState[key];
+        this._syncAdminToggles();
+        if (this.game.hud && this.game.hud.showToast) {
+          this.game.hud.showToast(`${b.textContent}: ${this.game.adminState[key] ? 'ON' : 'OFF'}`, false, 1.1);
+        }
+      });
+    });
+
+    document.querySelectorAll('#admin-panel [data-aact]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const act = b.dataset.aact;
+        if (act === 'heal' && this.game.player) {
+          this.game.player.hp = this.game.player.maxHp;
+          this.game.player.alive = true;
+        } else if (act === 'refill') {
+          if (this.game.weapons && this.game.weapons.resetAmmo) this.game.weapons.resetAmmo();
+          if (this.game.player && this.game.player.refillGrenades) this.game.player.refillGrenades();
+        } else if (act === 'center' && this.game.player) {
+          this.game.player.spawnAt({ x: 0, y: 1.5, z: 0 }, 0);
+        } else if (act === 'clearBots' && this.game.clearBots) {
+          this.game.clearBots();
+        } else if (act === 'clearProps' && this.game.clearDynamicProps) {
+          this.game.clearDynamicProps();
+        }
+        if (this.game.hud && this.game.hud.showToast) {
+          this.game.hud.showToast(`Acción: ${b.textContent}`, false, 1.1);
+        }
+      });
+    });
+
+    document.querySelectorAll('#admin-panel [data-aspawn]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const kind = b.dataset.aspawn;
+        const ok = this.game.adminSpawn ? this.game.adminSpawn(kind) : false;
+        if (this.game.hud && this.game.hud.showToast) {
+          this.game.hud.showToast(ok ? `Spawned: ${b.textContent.replace(/^\+\s*/, '')}` : 'No se pudo spawnear', !ok, 1.2);
+        }
+      });
+    });
+
+    this._syncAdminToggles();
+  }
+
+  showGameOver({ won, kills, deaths, headshots, bestStreak, grenadeKills }) {
+    this.showScreen('gameover-screen');
+    const title = vfEl('gameover-title');
+    if (title) title.textContent = won ? 'VICTORIA TÁCTICA' : 'OPERACIÓN FALLIDA';
+    const sub = vfEl('gameover-subtitle');
+    if (sub) sub.textContent = won ? 'Victoria en de_polvo.' : 'El equipo enemigo ganó la serie.';
+    const set = (id, v) => { const el = vfEl(id); if (el) el.textContent = String(v); };
+    set('go-kills', kills);
+    set('go-deaths', deaths);
+    set('go-headshots', headshots);
+    set('go-streak', bestStreak);
+    set('go-grenades', grenadeKills);
+    set('go-kd', (kills / Math.max(1, deaths)).toFixed(2));
+  }
+}

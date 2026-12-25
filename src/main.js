@@ -1,3 +1,19 @@
+import * as THREE from 'three';
+import { VF_APP_VERSION, isTouchDevice } from './config.js';
+import { createThrowableModel } from './props_throwables.js';
+import { SoundEngine } from './audio.js';
+import { GraphicsManager } from './graphics.js';
+import { createMilitaryMap } from './map.js';
+import { VFXManager } from './vfx.js';
+import { WEAPON_SPECS, WeaponSystem } from './weapons.js';
+import { SquadDirector, Bot } from './bots.js';
+import { GrenadeSystem } from './grenades.js';
+import { ArmoryManager } from './armory.js';
+import { PlayerController } from './player.js';
+import { HUDManager } from './hud.js';
+import { MatchManager } from './match.js';
+import { SettingsAndMenuUI } from './ui.js';
+
 // ============================================================================
 // NUCLEO DEL JUEGO VANGUARD FIELD v3.0 Y BUCLE PRINCIPAL (Offline, 60+ FPS)
 // ============================================================================

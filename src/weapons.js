@@ -1,9 +1,15 @@
+import * as THREE from 'three';
+import { isTouchDevice } from './config.js';
+import { NANO_BANANA_TEXTURES, WEAPON_SKINS } from './textures.js';
+import { createThrowableModel } from './props_throwables.js';
+import { WEAPON_DEFAULT_OPTICS, getOpticMeta, buildTacticalOptic } from './optics.js';
+
 // ============================================================================
 // MODULO 9: ARMAS 3D MILITARES TACTICAS + MANOS ENGUANTADAS + ANIMACIONES
 // Sin import/export: se concatena dentro de un unico <script type="module">.
 // ============================================================================
 
-const WEAPON_SPECS = [
+export const WEAPON_SPECS = [
   {
     id: 'VX-47',
     shortLabel: 'VX-47',
@@ -294,7 +300,7 @@ const WEAPON_SPECS = [
   }
 ];
 
-class WeaponSystem {
+export class WeaponSystem {
   constructor(camera, game) {
     this.camera = camera;
     this.game = game;

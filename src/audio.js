@@ -1,7 +1,7 @@
 // ============================================================================
 // MODULO 2: MOTOR DE AUDIO TACTICO PROCEDURAL v2.0 (Web Audio API, Zero-GC)
 // ============================================================================
-class SoundEngine {
+export class SoundEngine {
   constructor() {
     this.ctx = null;
     this.masterGain = null;

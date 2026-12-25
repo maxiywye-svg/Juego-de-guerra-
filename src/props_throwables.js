@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+
 /* =====================================================================
  * VANGUARD FIELD V5.0 — Optimized 3D Props & Throwables Module
  * Sources: recurso_3d_caja_madera.zip, recursos_3d_municion_botiquin.zip,
@@ -6,22 +8,22 @@
  * zero per-projectile PointLights. NO static import/export.
  * ===================================================================== */
 
-const THROWABLE_TYPES = Object.freeze([
+export const THROWABLE_TYPES = Object.freeze([
   { id: 'frag', name: 'Frag M67', short: 'FRAG', desc: 'Explosión radial con metralla' },
   { id: 'smoke', name: 'Humo M18', short: 'HUMO', desc: 'Cortina táctica bloquea visión IA' },
   { id: 'molotov', name: 'Molotov', short: 'MOLOTOV', desc: 'Se rompe al impactar y quema en área' }
 ]);
 
-const GRENADE_SKINS = Object.freeze([
+export const GRENADE_SKINS = Object.freeze([
   { id: 'default', name: 'Militar M67', price: 0, desc: 'Acabado táctico verde oliva' },
   { id: 'navidad', name: 'Hielo Navidad', price: 350, desc: 'Cristales de hielo, nieve y cuchara caramelo' }
 ]);
 
-function getThrowableMeta(id) {
+export function getThrowableMeta(id) {
   return THROWABLE_TYPES.find((t) => t.id === id) || THROWABLE_TYPES[0];
 }
 
-function getGrenadeSkinMeta(id) {
+export function getGrenadeSkinMeta(id) {
   return GRENADE_SKINS.find((s) => s.id === id) || GRENADE_SKINS[0];
 }
 
@@ -540,7 +542,7 @@ function _buildWoodCrateTemplate() {
   return _PT_CACHE.crateTemplate;
 }
 
-function createWoodCrateModel(scale = 1.0) {
+export function createWoodCrateModel(scale = 1.0) {
   const tpl = _buildWoodCrateTemplate();
   const group = new THREE.Group();
   group.name = 'CajaMadera';
@@ -577,7 +579,7 @@ function _getMedkitMats() {
   return _PT_CACHE.mat.med;
 }
 
-function createMedkitPickupModel(scale = 0.68) {
+export function createMedkitPickupModel(scale = 0.68) {
   const m = _getMedkitMats();
   const group = new THREE.Group();
   group.name = 'Botiquin';
@@ -708,7 +710,7 @@ function _getAmmoMats() {
   return _PT_CACHE.mat.ammo;
 }
 
-function createAmmoBoxPickupModel(scale = 0.64) {
+export function createAmmoBoxPickupModel(scale = 0.64) {
   const m = _getAmmoMats();
   const group = new THREE.Group();
   group.name = 'CajaMunicion';
@@ -847,7 +849,7 @@ function _getThrowableMats() {
   return _PT_CACHE.mat.thr;
 }
 
-function createThrowableModel(type = 'frag', grenadeSkin = 'default', scale = 0.28) {
+export function createThrowableModel(type = 'frag', grenadeSkin = 'default', scale = 0.28) {
   const m = _getThrowableMats();
   const group = new THREE.Group();
   const isXmas = type === 'frag' && grenadeSkin === 'navidad';

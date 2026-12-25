@@ -1,9 +1,11 @@
+import * as THREE from 'three';
+
 // ============================================================================
 // MODULO: 10 MIRAS TACTICAS 3D + RETICULAS (miras_tacticas_3d.zip, mobile-opt)
 // Todas orientadas hacia +Z (objetivo +Z, ocular -Z) con base en y = 0.
 // ============================================================================
 
-const OPTIC_CATALOG = [
+export const OPTIC_CATALOG = [
   { id: 'exps3',   name: 'EXPS3 Holo',     short: 'EXPS3',   mag: '1x',       lengthM: 0.096, centerY: 0.042, adsFov: null, useOverlay: false, reticleColor: '#ff2a2a', scopeTint: 'clear',     compact: false },
   { id: 'compm4',  name: 'CompM4s Dot',    short: 'COMPM4',  mag: '1x',       lengthM: 0.120, centerY: 0.042, adsFov: null, useOverlay: false, reticleColor: '#ff2222', scopeTint: 'clear',     compact: false },
   { id: 'acog',    name: 'ACOG 4x32',      short: 'ACOG 4x', mag: '4x',       lengthM: 0.147, centerY: 0.042, adsFov: 36,   useOverlay: true,  reticleColor: '#ff3b30', scopeTint: 'clear',     compact: false },
@@ -16,7 +18,7 @@ const OPTIC_CATALOG = [
   { id: 'xm157',   name: 'XM157 Balística',short: 'XM157',   mag: '1-8x LRF', lengthM: 0.225, centerY: 0.044, adsFov: 30,   useOverlay: true,  reticleColor: '#ff5522', scopeTint: 'ballistic', compact: false }
 ];
 
-const WEAPON_DEFAULT_OPTICS = [
+export const WEAPON_DEFAULT_OPTICS = [
   'exps3',   // 0: VX-47
   'compm4',  // 1: M8-Breacher
   'rmr',     // 2: K9-Pulse
@@ -28,12 +30,12 @@ const WEAPON_DEFAULT_OPTICS = [
   'acog'     // 8: SCAR-H
 ];
 
-function getOpticMeta(opticId) {
+export function getOpticMeta(opticId) {
   return OPTIC_CATALOG.find((o) => o.id === opticId) || OPTIC_CATALOG[0];
 }
 
 // Reticle drawing (faithful ports of drawReticle from miras_tacticas_3d.zip)
-function drawOpticReticle(opticId, ctx, w, h, opts = {}) {
+export function drawOpticReticle(opticId, ctx, w, h, opts = {}) {
   const meta = getOpticMeta(opticId);
   const col = opts.color || meta.reticleColor || '#ff2a2a';
   const b = Math.max(0.15, Math.min(1.5, opts.brightness !== undefined ? opts.brightness : 1.0));
@@ -399,7 +401,7 @@ function _mergeOpticStaticMeshes(group) {
   });
 }
 
-function buildTacticalOptic(opticId) {
+export function buildTacticalOptic(opticId) {
   const meta = getOpticMeta(opticId);
   const om = _getOpticMats();
   const group = new THREE.Group();
