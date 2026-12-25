@@ -122,6 +122,7 @@ const Game = {
     noRecoil: false,
     superSpeed: false
   },
+  adminPlaceKind: 'crate',
   armoryPreview: {
     active: false,
     weaponIdx: -1,
@@ -425,6 +426,10 @@ const Game = {
     if (this.grenades && typeof this.grenades.clear === 'function') {
       this.grenades.clear();
     }
+  },
+
+  adminQuickPlace() {
+    return this.adminSpawn(this.adminPlaceKind || 'crate');
   },
 
   adminSpawn(kind) {
@@ -846,6 +851,11 @@ window.__VF_GAME__ = {
   adminSpawn(kind) {
     return Game.adminSpawn(kind);
   },
+  adminQuickPlace() {
+    return Game.adminQuickPlace();
+  },
+  get adminPlaceKind() { return Game.adminPlaceKind; },
+  set adminPlaceKind(v) { Game.adminPlaceKind = v; },
   get adminState() { return Game.adminState; },
   get equippedGrenade() { return Game.armory ? Game.armory.equippedGrenade : 'frag'; },
   get grenadeSkin() { return Game.armory ? Game.armory.grenadeSkin : 'default'; },

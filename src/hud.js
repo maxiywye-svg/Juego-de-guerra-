@@ -45,6 +45,7 @@ export class HUDManager {
     this.grenadeRowEl = vfEl('hud-grenade-row');
     this.touchGrenadeBtn = vfEl('btn-touch-grenade');
     this.adminBtnEl = vfEl('btn-hud-admin');
+    this.quickPlaceBtnEl = vfEl('btn-quick-place');
     this.adminPanelEl = vfEl('admin-panel');
     this.smokeVeilEl = vfEl('smoke-screen-veil');
     this.downedBannerEl = vfEl('downed-banner');
@@ -128,6 +129,7 @@ export class HUDManager {
     if (!vis && this.smokeVeilEl) this.smokeVeilEl.hidden = true;
     if (!vis && this.adminPanelEl) this.adminPanelEl.hidden = true;
     if (!vis && this.adminBtnEl) this.adminBtnEl.hidden = true;
+    if (!vis && this.quickPlaceBtnEl) this.quickPlaceBtnEl.hidden = true;
     if (!vis && this.downedBannerEl) this.downedBannerEl.hidden = true;
     if (!vis && this.reviveBarEl) this.reviveBarEl.hidden = true;
     if (!vis && this.touchReviveBtn) this.touchReviveBtn.hidden = true;
@@ -654,6 +656,7 @@ export class HUDManager {
         if (hc.mTxt !== mTxt) { hc.mTxt = mTxt; this.modeTagEl.textContent = mTxt; }
       }
       if (this.adminBtnEl && hc.hideAdminBtn !== !isAdmin) { hc.hideAdminBtn = !isAdmin; this.adminBtnEl.hidden = !isAdmin; }
+      if (this.quickPlaceBtnEl && hc.hideQuickPlaceBtn !== !isAdmin) { hc.hideQuickPlaceBtn = !isAdmin; this.quickPlaceBtnEl.hidden = !isAdmin; }
       if (!isAdmin && this.adminPanelEl && !this.adminPanelEl.hidden) this.adminPanelEl.hidden = true;
       if (this.safeZoneBadgeEl) {
         const hideSz = !(player && player.alive && player.inOwnSafeZone && match.mode === 'tdm');

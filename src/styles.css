@@ -2059,6 +2059,12 @@ input[type="range"] {
     width: 48px;
     height: 48px;
   }
+  #btn-quick-place {
+    right: 174px;
+    bottom: 156px;
+    width: 54px;
+    height: 54px;
+  }
 }
 
 @media (max-width: 400px) {
@@ -2932,24 +2938,76 @@ input[type="range"] {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 
+#btn-quick-place {
+  position: fixed;
+  right: max(196px, calc(env(safe-area-inset-right) + 190px));
+  bottom: max(92px, calc(env(safe-area-inset-bottom) + 86px));
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(242, 188, 79, 0.72);
+  background: rgba(18, 26, 30, 0.84);
+  color: #f1f5f9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  z-index: 24;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  touch-action: manipulation;
+  transition: transform 0.1s ease, background-color 0.12s ease;
+}
+#btn-quick-place[hidden] { display: none; }
+#btn-quick-place:active { transform: scale(0.92); background: rgba(34, 48, 56, 0.94); }
+.quick-place-icon { width: 22px; height: 22px; display: block; }
+#quick-place-lbl {
+  font-family: var(--vf-font-mono);
+  font-size: 0.48rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #f2bc4f;
+  line-height: 1;
+}
+
 #admin-panel {
   position: fixed;
   top: calc(max(10px, env(safe-area-inset-top)) + 76px);
   left: max(12px, env(safe-area-inset-left));
-  width: min(310px, calc(100vw - 24px));
+  width: min(296px, calc(100vw - 24px));
   max-height: calc(100dvh - 100px);
   z-index: 50;
   display: flex;
   flex-direction: column;
   border-radius: 10px;
   border: 1.5px solid rgba(56, 189, 248, 0.65);
-  background: rgba(11, 18, 24, 0.96);
+  background: rgba(11, 18, 24, 0.93);
   color: #e2e8f0;
   pointer-events: auto;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62);
   overflow: hidden;
 }
 #admin-panel[hidden] { display: none; }
+@media (max-height: 520px) {
+  #admin-panel {
+    top: max(46px, calc(env(safe-area-inset-top) + 40px));
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(460px, calc(100vw - 32px));
+    max-height: calc(100dvh - 58px);
+  }
+  .admin-body {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .admin-chip {
+    padding: 4px 6px;
+    font-size: 0.58rem;
+  }
+}
 .admin-head {
   display: flex;
   align-items: center;

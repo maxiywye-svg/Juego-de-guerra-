@@ -134,6 +134,14 @@ export class PlayerController {
         this.game.weapons && this.game.weapons.reload && this.game.weapons.reload();
       } else if (e.code === 'KeyG') {
         if (!e.repeat) this.startGrenadeCook();
+      } else if (e.code === 'KeyB') {
+        if (!e.repeat && this.game.match && this.game.match.mode === 'admin' && this.game.adminQuickPlace) {
+          const ok = this.game.adminQuickPlace();
+          if (this.game.hud && this.game.hud.showToast) {
+            const lbl = (document.getElementById('quick-place-lbl')?.textContent) || 'OBJETO';
+            this.game.hud.showToast(ok ? `COLOCADO: ${lbl}` : 'No se pudo colocar', !ok, 1.0);
+          }
+        }
       } else if (e.code === 'KeyQ') {
         this.game.weapons && this.game.weapons.switchPrev && this.game.weapons.switchPrev();
       } else if (e.code === 'KeyF') {
@@ -168,7 +176,7 @@ export class PlayerController {
 
     window.addEventListener('mousedown', (e) => {
       if (!this.game.match || this.game.match.state !== 'playing') return;
-      if (e.target && e.target.closest && e.target.closest('#btn-pause-hud, #btn-fullscreen-hud, #btn-hud-admin, #admin-panel, #hud-weapon-slots, #hud-grenade-row, #spectator-bar, #touch-controls, .screen-overlay')) return;
+      if (e.target && e.target.closest && e.target.closest('#btn-pause-hud, #btn-fullscreen-hud, #btn-hud-admin, #btn-quick-place, #admin-panel, #hud-weapon-slots, #hud-grenade-row, #spectator-bar, #touch-controls, .screen-overlay')) return;
       if (!this.pointerLocked && this.game.canvas && this.game.canvas.requestPointerLock && !this.game.isTouch) {
         try { this.game.canvas.requestPointerLock(); } catch { /* ignore */ }
       }

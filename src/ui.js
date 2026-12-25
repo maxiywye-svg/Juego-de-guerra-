@@ -1176,7 +1176,7 @@ export class SettingsAndMenuUI {
     window.addEventListener('touchstart', (e) => {
       if (this.hudEditing || !this.game.match || this.game.match.state !== 'playing' || !this.game.player || !this.game.player.alive) return;
       for (const t of e.changedTouches) {
-        if (t.clientX > window.innerWidth * 0.38 && !t.target.closest('#touch-joystick, .touch-btn, .weapon-slot, #btn-pause-hud, #btn-fullscreen-hud, #btn-hud-admin, #admin-panel, #hud-grenade-row, #spectator-bar')) {
+        if (t.clientX > window.innerWidth * 0.38 && !t.target.closest('#touch-joystick, .touch-btn, .weapon-slot, #btn-pause-hud, #btn-fullscreen-hud, #btn-hud-admin, #btn-quick-place, #admin-panel, #hud-grenade-row, #spectator-bar')) {
           lookId = t.identifier; lx = t.clientX; ly = t.clientY;
         }
       }
@@ -1387,12 +1387,51 @@ export class SettingsAndMenuUI {
       });
     });
 
+    const quickLabels = {
+      crate: 'CAJA',
+      dummy: 'DIANA',
+      enemy: 'ENEM.',
+      boss: 'BOSS',
+      ally: 'ALIADO',
+      medkit: 'BOTIQ.',
+      ammo: 'MUNIC.'
+    };
+    const syncQuickPlaceUI = () => {
+      const activeKind = this.game.adminPlaceKind || 'crate';
+      const lblEl = vfEl('quick-place-lbl');
+      if (lblEl) lblEl.textContent = quickLabels[activeKind] || activeKind.toUpperCase().slice(0, 6);
+      document.querySelectorAll('#admin-panel [data-aspawn]').forEach((x) => {
+        x.classList.toggle('is-active', x.dataset.aspawn === activeKind);
+      });
+    };
+    const quickBtn = vfEl('btn-quick-place');
+    if (quickBtn) {
+      let lastTap = 0;
+      const triggerQuickPlace = (e) => {
+        if (e && e.type === 'touchstart') e.preventDefault();
+        const now = performance.now();
+        if (now - lastTap < 160) return;
+        lastTap = now;
+        const ok = this.game.adminQuickPlace ? this.game.adminQuickPlace() : false;
+        const lbl = quickLabels[this.game.adminPlaceKind || 'crate'] || 'OBJETO';
+        if (this.game.hud && this.game.hud.showToast) {
+          this.game.hud.showToast(ok ? `COLOCADO: ${lbl}` : 'No se pudo colocar', !ok, 1.0);
+        }
+      };
+      quickBtn.addEventListener('touchstart', triggerQuickPlace, { passive: false });
+      quickBtn.addEventListener('click', triggerQuickPlace);
+    }
+
     document.querySelectorAll('#admin-panel [data-aspawn]').forEach((b) => {
       b.addEventListener('click', () => {
         const kind = b.dataset.aspawn;
+        this.game.adminPlaceKind = kind;
+        syncQuickPlaceUI();
         const ok = this.game.adminSpawn ? this.game.adminSpawn(kind) : false;
+        if (panel) panel.hidden = true;
+        const lbl = quickLabels[kind] || b.textContent.replace(/^\+\s*/, '').toUpperCase();
         if (this.game.hud && this.game.hud.showToast) {
-          this.game.hud.showToast(ok ? `Spawned: ${b.textContent.replace(/^\+\s*/, '')}` : 'No se pudo spawnear', !ok, 1.2);
+          this.game.hud.showToast(ok ? `COLOCADO · BOTÓN RÁPIDO: ${lbl}` : 'No se pudo spawnear', !ok, 1.3);
         }
       });
     });
@@ -1416,6 +1455,7 @@ export class SettingsAndMenuUI {
       });
     });
 
+    syncQuickPlaceUI();
     this._syncAdminToggles();
   }
 
