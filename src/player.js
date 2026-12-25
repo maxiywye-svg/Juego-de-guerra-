@@ -242,6 +242,7 @@ export class PlayerController {
       this.isSliding = false;
       this.slideTimer = 0;
       this.crouchToggle = false;
+      if (this.game.audio && this.game.audio.stopSlide) this.game.audio.stopSlide();
       return;
     }
     if (!this.crouchToggle && this._tryStartSlide()) {
@@ -892,6 +893,7 @@ export class PlayerController {
         this.onGround = false;
         this.coyoteTimer = 0;
         this.jumpBuffer = 0;
+        if (this.isSliding && this.game.audio && this.game.audio.stopSlide) this.game.audio.stopSlide();
         this.isSliding = false;
         if (this.game.audio && this.game.audio.playJump) this.game.audio.playJump();
       }
@@ -907,6 +909,8 @@ export class PlayerController {
         }
       }
       // Kinematic integration (gravity + smooth ramp/stair step-up + spatial-grid wall collisions)
+      const wasOnGround = this.onGround;
+      const prevVelY = this.body.velocity.y;
       if (!this.onGround) {
         this.body.velocity.y -= 22.0 * safeDt;
       } else if (this.body.velocity.y < 0) {
@@ -946,6 +950,9 @@ export class PlayerController {
         this.body.position.y = newGroundY + this.radius;
         if (this.body.velocity.y < 0) this.body.velocity.y = 0;
         this.onGround = true;
+        if (!wasOnGround && prevVelY < -3.2 && this.game.audio && this.game.audio.playLand) {
+          this.game.audio.playLand(Math.min(1, Math.abs(prevVelY) / 12));
+        }
       } else if (this.onGround && newFootY - newGroundY <= 0.48 && this.body.velocity.y <= 0.1) {
         // Snap smoothly while descending ramps & stairs!
         this.body.position.y = newGroundY + this.radius;

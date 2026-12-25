@@ -505,7 +505,23 @@ const Game = {
     if (renderer.shadowMap && renderer.shadowMap.enabled) {
       renderer.shadowMap.needsUpdate = true;
     }
+    if (this.audio && this.audio.setWindForMap && this.match && this.match.state !== 'menu' && this.match.state !== 'loading') {
+      this.audio.setWindForMap(nextMap.theme || 'desert');
+    }
     return nextMap;
+  },
+
+  _classifyImpactSurface(mesh) {
+    if (!mesh) return 'concrete';
+    const ud = mesh.userData || {};
+    if (ud.surface === 'metal' || ud.surface === 'wood' || ud.surface === 'concrete') return ud.surface;
+    if (ud.isCrate || ud.isWood) return 'wood';
+    const name = String(mesh.name || (mesh.parent && mesh.parent.name) || '').toLowerCase();
+    if (name.includes('crate') || name.includes('wood') || name.includes('madera') || name.includes('caja')) return 'wood';
+    if (name.includes('metal') || name.includes('car') || name.includes('auto') || name.includes('veh') || name.includes('container') || name.includes('barrel') || name.includes('door')) return 'metal';
+    const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    if (mat && typeof mat.metalness === 'number' && mat.metalness >= 0.42) return 'metal';
+    return 'concrete';
   },
 
   firePlayerWeapon(spec, adsAlpha) {
@@ -528,6 +544,7 @@ const Game = {
     let hitAny = false;
     let hitHead = false;
     let killedAny = false;
+    let wallSoundPlayed = false;
 
     for (let p = 0; p < spec.pellets; p++) {
       tmpShotDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
@@ -577,6 +594,11 @@ const Game = {
         const nrm = wHit.face ? wHit.face.normal : null;
         this.vfx.spawnImpact(wHit.point, false, this.gfx.vfxScale, nrm);
         this.vfx.spawnTracer(tmpStart, wHit.point, 0xf4cf84);
+        if (!wallSoundPlayed && this.audio && this.audio.playImpact) {
+          wallSoundPlayed = true;
+          const surf = this._classifyImpactSurface(wHit.object);
+          this.audio.playImpact(surf, wHit.point, { volume: 0.72, ricochet: Math.random() < 0.42 });
+        }
         if (this.squadDirector && this.squadDirector.recordSuppression) {
           this.squadDirector.recordSuppression('ally', wHit.point);
         }
@@ -635,6 +657,9 @@ const Game = {
       tmpBotEnd.copy(tmpBotOrig).addScaledVector(tmpBotDir, directWall);
       this.vfx.spawnTracer(tmpBotOrig, tmpBotEnd, bot.isBoss ? 0xff7b54 : 0xe9c46a);
       this.vfx.spawnImpact(tmpBotEnd, false, this.gfx.vfxScale, null);
+      if (this.audio && this.audio.playImpact) {
+        this.audio.playImpact('concrete', tmpBotEnd, { volume: 0.48, ricochet: false });
+      }
       return;
     }
 
@@ -655,6 +680,9 @@ const Game = {
       tmpBotEnd.copy(tmpBotOrig).addScaledVector(tmpBotDir, spreadWall);
       this.vfx.spawnTracer(tmpBotOrig, tmpBotEnd, bot.isBoss ? 0xff7b54 : 0xe9c46a);
       this.vfx.spawnImpact(tmpBotEnd, false, this.gfx.vfxScale, null);
+      if (this.audio && this.audio.playImpact) {
+        this.audio.playImpact('concrete', tmpBotEnd, { volume: 0.48, ricochet: false });
+      }
       return;
     }
 
@@ -1049,8 +1077,13 @@ window.__VF_GAME__ = {
       unlocked: Boolean(a.ctx),
       hasShotBus: Boolean(a._shotBus),
       hasSatShaper: Boolean(a._satShaper),
+      oversample: a._satShaper ? a._satShaper.oversample : null,
       hasReverb: Boolean(a._reverbSend && a._reverbConv),
       hasBlastBuf: Boolean(a._blastBuf),
+      hasPinkBuf: Boolean(a.pinkBuf),
+      hasBrownBuf: Boolean(a.brownBuf),
+      windRunning: Boolean(a._windRunning),
+      windIntensity: +((a._windIntensity || 0).toFixed(2)),
       state: a.ctx ? a.ctx.state : 'uninit'
     } : null;
   },
@@ -1073,11 +1106,33 @@ window.__VF_GAME__ = {
       pointLights
     };
   },
+  unlockAudio() {
+    if (Game.audio && Game.audio.unlock) Game.audio.unlock();
+    return Boolean(Game.audio && Game.audio.ctx);
+  },
   testShotAudio(weaponId = 'VX-47', isBot = false) {
     if (Game.audio && Game.audio.playShot) {
       Game.audio.playShot(weaponId, isBot, isBot ? { x: 18, y: 1.5, z: -40 } : null);
       return true;
     }
+    return false;
+  },
+  testImpactAudio(surface = 'concrete') {
+    if (Game.audio && Game.audio.playImpact) {
+      Game.audio._lastImpactMs = 0;
+      return Boolean(Game.audio.playImpact(surface, null, { volume: 0.72, ricochet: true }));
+    }
+    return false;
+  },
+  testMovementAudio(kind = 'walk') {
+    if (!Game.audio) return false;
+    Game.audio.unlock();
+    if (kind === 'walk') { Game.audio.playStep(false, false); return true; }
+    if (kind === 'run') { Game.audio.playStep(true, false); return true; }
+    if (kind === 'crouch') { Game.audio.playStep(false, true); return true; }
+    if (kind === 'slide') { Game.audio.playSlide(0.62); return true; }
+    if (kind === 'stopSlide') { Game.audio.stopSlide(); return true; }
+    if (kind === 'land') { Game.audio.playLand(0.75); return true; }
     return false;
   }
 };
@@ -1091,6 +1146,7 @@ Game.ui.runLoadingSequence(() => {
 let lastTime = performance.now();
 let menuOrbit = 0;
 let _menuFrame = 0;
+let _windWasActive = false;
 
 function animate(now) {
   requestAnimationFrame(animate);
@@ -1112,6 +1168,17 @@ function animate(now) {
 
   const st = Game.match.state;
   const isActiveMatch = (st === 'playing' || st === 'countdown' || st === 'loadout' || st === 'round_end');
+  const shouldWind = (st === 'playing' || st === 'countdown' || st === 'round_end');
+  if (Game.audio) {
+    if (shouldWind && !_windWasActive && Game.audio.setWindForMap) {
+      if (Game.audio.setWindForMap((Game.map && Game.map.theme) || 'desert')) {
+        _windWasActive = true;
+      }
+    } else if (!shouldWind && _windWasActive && Game.audio.stopWind) {
+      Game.audio.stopWind();
+      _windWasActive = false;
+    }
+  }
 
   if (!isActiveMatch) {
     _menuFrame++;
