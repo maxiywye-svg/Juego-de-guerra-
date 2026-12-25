@@ -1199,12 +1199,13 @@ export class SettingsAndMenuUI {
       b.addEventListener('pointercancel', end);
     };
     holdBtn('btn-touch-fire', () => { if (this.game.player) this.game.player.touchFiring = true; }, () => { if (this.game.player) this.game.player.touchFiring = false; });
-    holdBtn('btn-touch-aim', () => { if (this.game.player) this.game.player.touchAiming = !this.game.player.touchAiming; });
-    holdBtn('btn-touch-jump', () => { if (this.game.player) this.game.player.touchJumpQueued = true; });
-    holdBtn('btn-touch-reload', () => { if (this.game.weapons && this.game.weapons.reload) this.game.weapons.reload(); });
-    holdBtn('btn-touch-weapon', () => { if (this.game.weapons && this.game.weapons.cycle) this.game.weapons.cycle(1); });
+    holdBtn('btn-touch-aim', () => { if (this.game.player && !this.game.player.downed && !this.game.player.isReviving) this.game.player.touchAiming = !this.game.player.touchAiming; });
+    holdBtn('btn-touch-jump', () => { if (this.game.player && !this.game.player.downed && !this.game.player.isReviving) this.game.player.touchJumpQueued = true; });
+    holdBtn('btn-touch-reload', () => { if (this.game.player && (this.game.player.downed || this.game.player.isReviving)) return; if (this.game.weapons && this.game.weapons.reload) this.game.weapons.reload(); });
+    holdBtn('btn-touch-weapon', () => { if (this.game.player && (this.game.player.downed || this.game.player.isReviving)) return; if (this.game.weapons && this.game.weapons.cycle) this.game.weapons.cycle(1); });
     holdBtn('btn-touch-crouch', () => { if (this.game.player) this.game.player.toggleCrouchTouch(); });
     holdBtn('btn-touch-grenade', () => { if (this.game.player) this.game.player.throwGrenade(); });
+    holdBtn('btn-touch-revive', () => { if (this.game.player) this.game.player.touchReviving = true; }, () => { if (this.game.player) this.game.player.touchReviving = false; });
   }
 
   _syncAdminToggles() {

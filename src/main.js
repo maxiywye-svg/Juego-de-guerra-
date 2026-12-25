@@ -13,6 +13,7 @@ import { PlayerController } from './player.js';
 import { HUDManager } from './hud.js';
 import { MatchManager } from './match.js';
 import { SettingsAndMenuUI } from './ui.js';
+import { _raySolidBoxesDist } from './physics.js';
 
 // ============================================================================
 // NUCLEO DEL JUEGO VANGUARD FIELD v3.0 Y BUCLE PRINCIPAL (Offline, 60+ FPS)
@@ -568,11 +569,17 @@ const Game = {
         const nrm = hit.face ? hit.face.normal : null;
         this.vfx.spawnImpact(hit.point, true, this.gfx.vfxScale, nrm);
         this.vfx.spawnTracer(tmpStart, hit.point, isHead ? 0xffd166 : 0xf4cf84);
+        if (this.squadDirector && this.squadDirector.recordSuppression) {
+          this.squadDirector.recordSuppression('ally', hit.point);
+        }
       } else if (_wallHits.length) {
         const wHit = _wallHits[0];
         const nrm = wHit.face ? wHit.face.normal : null;
         this.vfx.spawnImpact(wHit.point, false, this.gfx.vfxScale, nrm);
         this.vfx.spawnTracer(tmpStart, wHit.point, 0xf4cf84);
+        if (this.squadDirector && this.squadDirector.recordSuppression) {
+          this.squadDirector.recordSuppression('ally', wHit.point);
+        }
       } else {
         tmpEnd.copy(camera.position).addScaledVector(tmpShotDir, 60);
         this.vfx.spawnTracer(tmpStart, tmpEnd, 0xf4cf84);
@@ -594,22 +601,72 @@ const Game = {
     if (this.squadDirector) {
       this.squadDirector.notifyGunfire(bot.team, bot.pos, false);
     }
-    tmpBotOrig.set(bot.pos.x, (bot.groundY || 0) + (bot.isBoss ? 1.88 : 1.52), bot.pos.z);
-    const pEye = (this.player && this.player.eyeOffset) ? this.player.eyeOffset : 1.18;
-    const tY = target.isPlayer ? target.pos.y + pEye - 0.14 : (((target.ent && target.ent.groundY) || 0) + 1.35);
+    const botEyeY = (bot.groundY || 0) + (bot.isSliding ? 0.72 : (bot.isBoss ? 1.88 : 1.52)) + (bot.jumpOffsetY || 0);
+    tmpBotOrig.set(bot.pos.x, botEyeY, bot.pos.z);
+
+    let tY;
+    if (target.isPlayer) {
+      const pEye = (this.player && this.player.eyeOffset) ? this.player.eyeOffset : 1.18;
+      tY = (this.player && this.player.downed) ? (target.pos.y + 0.25) : (target.pos.y + pEye - 0.14);
+    } else {
+      const ent = target.ent;
+      tY = ((ent && ent.groundY) || 0) + ((ent && ent.downed) ? 0.36 : ((ent && ent.isSliding) ? 0.65 : 1.35)) + ((ent && ent.jumpOffsetY) || 0);
+    }
     tmpBotTarget.set(target.pos.x, tY, target.pos.z);
-    tmpBotDir.copy(tmpBotTarget).sub(tmpBotOrig).normalize();
+
+    // Record incoming bullet suppression near the target area
+    if (this.squadDirector && this.squadDirector.recordSuppression) {
+      this.squadDirector.recordSuppression(bot.team, tmpBotTarget);
+    }
+
+    const solidBoxes = (this.map && this.map.solidBoxes) || [];
+    const directDist = tmpBotOrig.distanceTo(tmpBotTarget);
+    if (directDist < 0.05) return;
+
+    // 1. Strict direct line wall occlusion check (NEVER allow bot bullets through walls!)
+    tmpBotDir.copy(tmpBotTarget).sub(tmpBotOrig).multiplyScalar(1 / directDist);
+    const directWall = _raySolidBoxesDist(
+      tmpBotOrig.x, tmpBotOrig.y, tmpBotOrig.z,
+      tmpBotDir.x, tmpBotDir.y, tmpBotDir.z,
+      directDist,
+      solidBoxes
+    );
+    if (directWall < directDist - 0.16) {
+      tmpBotEnd.copy(tmpBotOrig).addScaledVector(tmpBotDir, directWall);
+      this.vfx.spawnTracer(tmpBotOrig, tmpBotEnd, bot.isBoss ? 0xff7b54 : 0xe9c46a);
+      this.vfx.spawnImpact(tmpBotEnd, false, this.gfx.vfxScale, null);
+      return;
+    }
+
+    // 2. Apply weapon spread and check spread ray against solid walls too
     const sp = bot.cfg.spread;
     tmpBotDir.x += (Math.random() - 0.5) * sp * 2;
     tmpBotDir.y += (Math.random() - 0.5) * sp * 1.4;
     tmpBotDir.z += (Math.random() - 0.5) * sp * 2;
     tmpBotDir.normalize();
 
-    const dist = tmpBotOrig.distanceTo(tmpBotTarget);
-    const rawHit = Math.max(0.14, (1 - dist * 0.017 - sp * 4.2) * (bot.cfg.hitScale || 1.0));
-    const slideEvade = (target.isPlayer && this.player && this.player.isSliding) ? 0.18 : 0;
-    const hitChance = Math.max(0.08, Math.min(0.92, rawHit - slideEvade));
-    tmpBotEnd.copy(tmpBotOrig).addScaledVector(tmpBotDir, dist);
+    const spreadWall = _raySolidBoxesDist(
+      tmpBotOrig.x, tmpBotOrig.y, tmpBotOrig.z,
+      tmpBotDir.x, tmpBotDir.y, tmpBotDir.z,
+      directDist,
+      solidBoxes
+    );
+    if (spreadWall < directDist - 0.16) {
+      tmpBotEnd.copy(tmpBotOrig).addScaledVector(tmpBotDir, spreadWall);
+      this.vfx.spawnTracer(tmpBotOrig, tmpBotEnd, bot.isBoss ? 0xff7b54 : 0xe9c46a);
+      this.vfx.spawnImpact(tmpBotEnd, false, this.gfx.vfxScale, null);
+      return;
+    }
+
+    const rawHit = Math.max(0.14, (1 - directDist * 0.016 - sp * 4.0) * (bot.cfg.hitScale || 1.0));
+    const slideEvade = target.isPlayer
+      ? ((this.player && this.player.isSliding) ? 0.20 : 0)
+      : ((target.ent && target.ent.isSliding) ? 0.20 : 0);
+    const jumpEvade = target.isPlayer
+      ? ((this.player && !this.player.onGround) ? 0.10 : 0)
+      : ((target.ent && target.ent.isJumping) ? 0.12 : 0);
+    const hitChance = Math.max(0.08, Math.min(0.95, rawHit - slideEvade - jumpEvade));
+    tmpBotEnd.copy(tmpBotOrig).addScaledVector(tmpBotDir, directDist);
     this.vfx.spawnTracer(tmpBotOrig, tmpBotEnd, bot.isBoss ? 0xff7b54 : 0xe9c46a);
 
     if (Math.random() < hitChance) {
@@ -756,9 +813,134 @@ window.__VF_GAME__ = {
   get adminState() { return Game.adminState; },
   get equippedGrenade() { return Game.armory ? Game.armory.equippedGrenade : 'frag'; },
   get grenadeSkin() { return Game.armory ? Game.armory.grenadeSkin : 'default'; },
-  startTeam(botCount = 6) {
+  startTeam(botCount = 6, difficulty = 'normal') {
     Game.ui.hideAllScreens();
-    Game.match.startMatch({ mode: 'tdm', difficulty: 'normal', botCount });
+    Game.match.startMatch({ mode: 'tdm', difficulty, botCount });
+  },
+  get playerDowned() { return Boolean(Game.player && Game.player.downed); },
+  get playerIsReviving() { return Boolean(Game.player && Game.player.isReviving); },
+  get playerNearbyDownedAlly() { return Boolean(Game.player && Game.player.nearbyDownedAlly); },
+  get solidBoxesCount() { return (Game.map && Game.map.solidBoxes) ? Game.map.solidBoxes.length : 0; },
+  getFirstSolidWall() {
+    const boxes = (Game.map && Game.map.solidBoxes) || [];
+    for (const b of boxes) {
+      const w = b.maxX - b.minX;
+      const d = b.maxZ - b.minZ;
+      const h = b.maxY - b.minY;
+      if (h >= 2.2 && Math.max(w, d) >= 3.0 && Math.min(w, d) <= 4.0) {
+        return { minX: b.minX, maxX: b.maxX, minY: b.minY, maxY: b.maxY, minZ: b.minZ, maxZ: b.maxZ };
+      }
+    }
+    return boxes.length ? boxes[0] : null;
+  },
+  botsV63() {
+    return (Game.bots || []).map((b) => ({
+      id: b.id,
+      team: b.team,
+      difficulty: b.difficulty,
+      weaponId: b.weaponId,
+      hp: Math.round(b.hp),
+      maxHp: Math.round(b.maxHp),
+      alive: b.alive,
+      downed: Boolean(b.downed),
+      bleedoutTimer: +(b.bleedoutTimer || 0).toFixed(2),
+      downedHp: Math.round(b.downedHp || 0),
+      reviveProgress: +(b.reviveProgress || 0).toFixed(2),
+      rescuePhase: b.rescuePhase || 'none',
+      rescueTargetId: b.rescueTarget ? (b.rescueTarget === Game.player ? 'player' : b.rescueTarget.id) : null,
+      draggedById: b.draggedBy ? b.draggedBy.id : null,
+      isSliding: Boolean(b.isSliding),
+      isJumping: Boolean(b.isJumping),
+      tacticState: b.tacticState || '',
+      x: +b.pos.x.toFixed(2),
+      y: +(b.groundY || 0).toFixed(2),
+      z: +b.pos.z.toFixed(2)
+    }));
+  },
+  setBotPos(botId, x, z) {
+    const b = (Game.bots || []).find((it) => it && it.id === botId);
+    if (!b) return false;
+    const gy = (Game.map && Game.map.getGroundHeight) ? Game.map.getGroundHeight(x, z, 6.0) : 0;
+    b.pos.set(x, gy + 0.9, z);
+    b.groundY = gy;
+    const mode = Game.match ? Game.match.mode : 'ffa';
+    const tKey = b.team === 'ally' ? 'blue' : 'red';
+    b.inOwnSafeZone = Boolean(mode === 'tdm' && Game.map && Game.map.safeZonesActive && Game.map.isInsideSafeZone && Game.map.isInsideSafeZone(x, z, tKey));
+    if (b.visual && b.visual.root) b.visual.root.position.set(x, gy, z);
+    return true;
+  },
+  fireBotAtPlayer(botId) {
+    const b = (Game.bots || []).find((it) => it && it.id === botId);
+    if (!b || !Game.player) return false;
+    Game.fireBotWeapon(b, { isPlayer: true, pos: Game.player.body.position, ent: Game.player });
+    return true;
+  },
+  downBot(botId) {
+    const b = (Game.bots || []).find((it) => it && it.id === botId);
+    if (!b || !b.alive) return false;
+    b.inOwnSafeZone = false;
+    b.takeDamage(b.hp + 50, null, false);
+    return Boolean(b.downed);
+  },
+  downPlayer() {
+    if (!Game.player || !Game.player.alive) return false;
+    Game.player.inOwnSafeZone = false;
+    Game.player.spawnProtectionTimer = 0;
+    Game.player.damage(Game.player.hp + 50, null, 'HOSTIL', 'MK-18', false);
+    return Boolean(Game.player.downed);
+  },
+  damageBot(botId, amt) {
+    const b = (Game.bots || []).find((it) => it && it.id === botId);
+    if (!b || !b.alive) return false;
+    b.takeDamage(amt, Game.player, false);
+    return { alive: b.alive, downed: Boolean(b.downed), downedHp: Math.round(b.downedHp || 0) };
+  },
+  recordSuppression(team, x, y, z, count = 3) {
+    if (!Game.squadDirector || !Game.squadDirector.recordSuppression) return false;
+    for (let i = 0; i < count; i++) {
+      Game.squadDirector.recordSuppression(team, { x, y, z });
+    }
+    return true;
+  },
+  clearSuppression() {
+    if (Game.squadDirector && Game.squadDirector._suppEvents) {
+      Game.squadDirector._suppEvents.length = 0;
+      return true;
+    }
+    return false;
+  },
+  getSuppressionAt(enemyTeam, x, z) {
+    if (!Game.squadDirector || !Game.squadDirector.getSuppressionAt) return 0;
+    return Game.squadDirector.getSuppressionAt(enemyTeam, { x, z });
+  },
+  setPlayerTouchRevive(flag) {
+    if (!Game.player) return false;
+    Game.player.touchReviving = Boolean(flag);
+    return true;
+  },
+  setPlayerTouchFire(flag) {
+    if (!Game.player) return false;
+    Game.player.touchFiring = Boolean(flag);
+    return Boolean(Game.player.isFiring());
+  },
+  triggerBotPose(botId, kind) {
+    const b = (Game.bots || []).find((it) => it && it.id === botId);
+    if (!b) return false;
+    if (kind === 'slide') {
+      b.isSliding = true;
+      b.slideTimer = 0.8;
+      b.slideCooldown = 1.5;
+      b.slideDirX = Math.sin(b.yaw || 0);
+      b.slideDirZ = Math.cos(b.yaw || 0);
+      return true;
+    }
+    if (kind === 'jump') {
+      b.isJumping = true;
+      b.jumpVelY = 6.2;
+      b.jumpOffsetY = 0.35;
+      return true;
+    }
+    return false;
   },
   killPlayer() {
     if (Game.player && Game.player.alive) {

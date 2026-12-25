@@ -20,6 +20,19 @@ export class PlayerController {
     this.inOwnSafeZone = false;
     this.spawnProtectionTimer = 0;
 
+    // Downed (8s bleedout, finishable) & Player Revive state
+    this.downed = false;
+    this.bleedoutTimer = 0;
+    this.downedHp = 55;
+    this.maxDownedHp = 55;
+    this.reviveProgress = 0;
+    this.isReviving = false;
+    this.reviveTarget = null;
+    this.nearbyDownedAlly = null;
+    this.touchReviving = false;
+    this._lastAttackerName = 'HOSTIL';
+    this._lastWeaponName = 'VX-47';
+
     // Movement & physics (eyeY = footY + 1.58m -> eye-to-eye with 1.80m bots!)
     this.eyeOffset = 1.18;
     this.targetEyeOffset = 1.18;
@@ -106,7 +119,8 @@ export class PlayerController {
         return;
       }
 
-      if (!this.game.match || this.game.match.state !== 'playing' || !this.alive) return;
+      if (!this.game.match || this.game.match.state !== 'playing' || !this.alive || this.downed) return;
+      if (this.isReviving) return;
 
       if (e.code === 'Space') {
         this.jumpBuffer = 0.12;
@@ -117,7 +131,9 @@ export class PlayerController {
       } else if (e.code === 'KeyQ') {
         this.game.weapons && this.game.weapons.switchPrev && this.game.weapons.switchPrev();
       } else if (e.code === 'KeyF') {
-        this.game.weapons && this.game.weapons.triggerInspect && this.game.weapons.triggerInspect();
+        if (!this.nearbyDownedAlly) {
+          this.game.weapons && this.game.weapons.triggerInspect && this.game.weapons.triggerInspect();
+        }
       } else if (e.code === 'Digit1') {
         this.game.weapons && this.game.weapons.switchSlot && this.game.weapons.switchSlot(0);
       } else if (e.code === 'Digit2') {
@@ -221,7 +237,7 @@ export class PlayerController {
   }
 
   toggleCrouchTouch() {
-    if (!this.alive) return;
+    if (!this.alive || this.downed || this.isReviving) return;
     if (this.isSliding) {
       this.isSliding = false;
       this.slideTimer = 0;
@@ -235,6 +251,7 @@ export class PlayerController {
   }
 
   cycleGrenade() {
+    if (this.downed || this.isReviving) return 'frag';
     const armory = this.game && this.game.armory;
     if (!armory) return 'frag';
     const order = ['frag', 'smoke', 'molotov'];
@@ -249,7 +266,7 @@ export class PlayerController {
   }
 
   throwGrenade() {
-    if (!this.alive || this.grenadeCooldown > 0) return false;
+    if (!this.alive || this.downed || this.isReviving || this.grenadeCooldown > 0) return false;
     const inf = Boolean(this.game && this.game.adminState && this.game.adminState.infiniteAmmo);
     if (!inf && this.grenades <= 0) return false;
     const armory = this.game && this.game.armory;
@@ -308,6 +325,9 @@ export class PlayerController {
     this.aiming = false;
     this.touchFiring = false;
     this.touchAiming = false;
+    this.touchReviving = false;
+    this.isReviving = false;
+    this.reviveTarget = null;
     this.touchMoveX = 0;
     this.touchMoveY = 0;
     this.touchJumpQueued = false;
@@ -355,8 +375,22 @@ export class PlayerController {
     this._deathPos = null;
     this.spectating = false;
     this._spectateBot = null;
+    this.downed = false;
+    this.bleedoutTimer = 0;
+    this.downedHp = this.maxDownedHp;
+    this.reviveProgress = 0;
+    this.isReviving = false;
+    this.reviveTarget = null;
+    this.nearbyDownedAlly = null;
+    this.touchReviving = false;
     const specBar = vfEl('spectator-bar');
     if (specBar) specBar.hidden = true;
+    const db = vfEl('downed-banner');
+    if (db) db.hidden = true;
+    const rb = vfEl('revive-bar');
+    if (rb) rb.hidden = true;
+    const tr = vfEl('btn-touch-revive');
+    if (tr) tr.hidden = true;
     this.clearInputs();
     if (this.body) {
       this.body.position.x = p.x;
@@ -400,18 +434,80 @@ export class PlayerController {
   }
 
   isFiring() {
-    return this.alive && (this.firing || this.touchFiring);
+    return this.alive && !this.downed && !this.isReviving && (this.firing || this.touchFiring);
   }
 
   isAiming() {
-    return this.alive && (this.aiming || this.touchAiming);
+    return this.alive && !this.downed && !this.isReviving && (this.aiming || this.touchAiming);
   }
 
   heal(amount) {
-    if (!this.alive) return false;
+    if (!this.alive || this.downed) return false;
     if (this.hp >= this.maxHp) return false;
     this.hp = Math.min(this.maxHp, this.hp + Math.max(0, Number(amount) || 0));
     return true;
+  }
+
+  _hasStandingAlly() {
+    const bots = this.game && Array.isArray(this.game.bots) ? this.game.bots : [];
+    for (let i = 0; i < bots.length; i++) {
+      const b = bots[i];
+      if (b && b.alive && !b.downed && b.team === 'ally') return true;
+    }
+    return false;
+  }
+
+  _reviveFromDowned(reviver) {
+    if (!this.alive || !this.downed) return;
+    this.downed = false;
+    this.bleedoutTimer = 0;
+    this.downedHp = this.maxDownedHp;
+    this.reviveProgress = 0;
+    this.hp = 55;
+    this.roll = 0;
+    this.targetEyeOffset = 1.18;
+    this.lastDamageTime = (this.game.elapsedTime || performance.now() / 1000);
+    const db = vfEl('downed-banner');
+    if (db) db.hidden = true;
+    if (this.game.hud && this.game.hud.showToast) {
+      const rName = (reviver && reviver.name) ? reviver.name : 'ALIADO';
+      this.game.hud.showToast(`REVIVIDO POR ${rName}`, false, 2.2);
+    }
+  }
+
+  _finalizePlayerDeath(attackerName = 'HOSTIL', weaponName = 'VX-47', isHead = false, wasFinished = false) {
+    if (!this.alive) return;
+    this.downed = false;
+    this.bleedoutTimer = 0;
+    this.reviveProgress = 0;
+    this.isReviving = false;
+    this.reviveTarget = null;
+    this.nearbyDownedAlly = null;
+    this.alive = false;
+    const db = vfEl('downed-banner');
+    if (db) db.hidden = true;
+    const rb = vfEl('revive-bar');
+    if (rb) rb.hidden = true;
+    const tr = vfEl('btn-touch-revive');
+    if (tr) tr.hidden = true;
+    const isTeamRounds = Boolean(this.game.match && this.game.match.mode === 'tdm');
+    this.respawnTimer = isTeamRounds ? 0 : 3.0;
+    this.clearInputs();
+    this._deathPos = (this.body && this.body.position)
+      ? { x: this.body.position.x, y: this.body.position.y, z: this.body.position.z }
+      : null;
+    this.freezeDeadBody();
+    const tc = vfEl('touch-controls');
+    if (tc) tc.classList.add('is-dead');
+    if (this.game.match) {
+      this.game.match.onPlayerDeath(attackerName, wasFinished ? `${weaponName} REMATE` : weaponName, isHead);
+    }
+    if (isTeamRounds) {
+      if (this.game.hud) this.game.hud.hideDeathOverlay();
+      this.startSpectating();
+    } else if (this.game.hud) {
+      this.game.hud.showDeathOverlay(attackerName, this.respawnTimer);
+    }
   }
 
   damage(amount, fromPos = null, attackerName = 'Enemigo', weaponName = 'Rifle', isHead = false) {
@@ -420,7 +516,9 @@ export class PlayerController {
     if (this.inOwnSafeZone || this.spawnProtectionTimer > 0) return;
     const dmg = Math.max(0, Number(amount) || 0);
     if (dmg <= 0) return;
-    this.hp = Math.max(0, this.hp - dmg);
+
+    this._lastAttackerName = attackerName || 'HOSTIL';
+    this._lastWeaponName = weaponName || 'VX-47';
     this.lastDamageTime = (this.game.elapsedTime || performance.now() / 1000);
     this.isRegenerating = false;
     this.addCameraShake(Math.min(0.28, dmg * 0.0045));
@@ -431,26 +529,31 @@ export class PlayerController {
         this.game.hud.showDamageArc(fromPos, this.body.position, this.yaw);
       }
     }
+
+    if (this.downed) {
+      this.downedHp = Math.max(0, this.downedHp - dmg);
+      if (this.downedHp <= 0) {
+        this._finalizePlayerDeath(attackerName, weaponName, isHead, true);
+      }
+      return;
+    }
+
+    this.hp = Math.max(0, this.hp - dmg);
     if (this.hp <= 0) {
-      this.alive = false;
-      const isTeamRounds = Boolean(this.game.match && this.game.match.mode === 'tdm');
-      this.respawnTimer = isTeamRounds ? 0 : 3.0;
-      this.clearInputs();
-      this._deathPos = (this.body && this.body.position)
-        ? { x: this.body.position.x, y: this.body.position.y, z: this.body.position.z }
-        : null;
-      this.freezeDeadBody();
-      const tc = vfEl('touch-controls');
-      if (tc) tc.classList.add('is-dead');
-      if (this.game.match) {
-        this.game.match.onPlayerDeath(attackerName, weaponName, isHead);
+      const mode = this.game.match ? this.game.match.mode : 'ffa';
+      if ((mode === 'tdm' || mode === 'admin') && this._hasStandingAlly()) {
+        this.downed = true;
+        this.bleedoutTimer = 8.0;
+        this.downedHp = this.maxDownedHp;
+        this.reviveProgress = 0;
+        this.hp = 1;
+        this.clearInputs();
+        if (this.game.hud && this.game.hud.showToast) {
+          this.game.hud.showToast('¡HAS CAÍDO! ESPERA A UN ALIADO (8s)', true, 2.8);
+        }
+        return;
       }
-      if (isTeamRounds) {
-        if (this.game.hud) this.game.hud.hideDeathOverlay();
-        this.startSpectating();
-      } else if (this.game.hud) {
-        this.game.hud.showDeathOverlay(attackerName, this.respawnTimer);
-      }
+      this._finalizePlayerDeath(attackerName, weaponName, isHead, false);
     }
   }
 
@@ -583,12 +686,95 @@ export class PlayerController {
       return;
     }
 
-    // Tactical HP Regen: after 4.5s without damage while alive and HP < 60 -> regen to 60
-    if (this.hp < 60 && (nowSec - this.lastDamageTime) >= 4.5) {
-      this.isRegenerating = true;
-      this.hp = Math.min(60, this.hp + 11 * safeDt);
-    } else {
+    // Downed bleedout / pause when actively revived by an ally bot
+    if (this.downed) {
+      this.isReviving = false;
+      this.reviveTarget = null;
+      this.nearbyDownedAlly = null;
+      this.firing = false;
+      this.touchFiring = false;
+      this.aiming = false;
+      this.touchAiming = false;
       this.isRegenerating = false;
+      const bots = this.game && Array.isArray(this.game.bots) ? this.game.bots : [];
+      let beingRevived = false;
+      for (let i = 0; i < bots.length; i++) {
+        const b = bots[i];
+        if (b && b.alive && !b.downed && b.team === 'ally' && b.rescueTarget === this && b.rescuePhase === 'revive') {
+          beingRevived = true;
+          break;
+        }
+      }
+      if (!beingRevived) {
+        this.bleedoutTimer -= safeDt;
+        if (this.bleedoutTimer <= 0) {
+          this._finalizePlayerDeath(this._lastAttackerName, this._lastWeaponName, false, false);
+          return;
+        }
+      }
+    } else {
+      // Tactical HP Regen: after 4.5s without damage while alive and HP < 60 -> regen to 60
+      if (this.hp < 60 && (nowSec - this.lastDamageTime) >= 4.5) {
+        this.isRegenerating = true;
+        this.hp = Math.min(60, this.hp + 11 * safeDt);
+      } else {
+        this.isRegenerating = false;
+      }
+
+      // Scan for nearest downed ally bot within 2.7m horizontal & handle player revive
+      const bots = this.game && Array.isArray(this.game.bots) ? this.game.bots : [];
+      const px = this.body ? this.body.position.x : 0;
+      const pz = this.body ? this.body.position.z : 0;
+      let nearest = null;
+      let nearestD = 2.7;
+      for (let i = 0; i < bots.length; i++) {
+        const b = bots[i];
+        if (!b || !b.alive || !b.downed || b.team !== 'ally') continue;
+        const d = Math.hypot(b.pos.x - px, b.pos.z - pz);
+        if (d <= nearestD) {
+          nearestD = d;
+          nearest = b;
+        }
+      }
+      this.nearbyDownedAlly = nearest;
+
+      const wantsRevive = Boolean(this.touchReviving || this.keys.has('KeyE') || this.keys.has('KeyF'));
+      let rTarget = null;
+      if (wantsRevive) {
+        if (this.reviveTarget && this.reviveTarget.alive && this.reviveTarget.downed && this.reviveTarget.team === 'ally') {
+          if (Math.hypot(this.reviveTarget.pos.x - px, this.reviveTarget.pos.z - pz) <= 3.0) {
+            rTarget = this.reviveTarget;
+          }
+        }
+        if (!rTarget && this.nearbyDownedAlly) {
+          rTarget = this.nearbyDownedAlly;
+        }
+      }
+      if (rTarget) {
+        this.isReviving = true;
+        this.reviveTarget = rTarget;
+        this.isSliding = false;
+        this.firing = false;
+        this.touchFiring = false;
+        this.aiming = false;
+        this.touchAiming = false;
+        this.jumpBuffer = 0;
+        this.touchJumpQueued = false;
+        rTarget.reviveProgress = Math.min(1, (rTarget.reviveProgress || 0) + safeDt / 2.4);
+        if (rTarget.reviveProgress >= 1) {
+          if (typeof rTarget._reviveFromDowned === 'function') rTarget._reviveFromDowned(this);
+          if (this.game.armory && this.game.armory.addCoins) this.game.armory.addCoins(25);
+          if (this.game.hud && this.game.hud.showToast) {
+            this.game.hud.showToast('ALIADO REVIVIDO (+25 MONEDAS)', false, 2.0);
+          }
+          this.isReviving = false;
+          this.reviveTarget = null;
+          this.nearbyDownedAlly = null;
+        }
+      } else {
+        this.isReviving = false;
+        this.reviveTarget = null;
+      }
     }
 
     // Input direction
@@ -610,14 +796,26 @@ export class PlayerController {
     // Crouch / Slide state
     this.slideCooldown = Math.max(0, this.slideCooldown - safeDt);
     const holdCrouch = this.keys.has('KeyC') || this.keys.has('ControlLeft') || this.crouchToggle;
-    if (this.isSliding) {
-      this.slideTimer -= safeDt;
-      if (this.slideTimer <= 0) {
-        this.isSliding = false;
+    if (this.downed) {
+      this.isSliding = false;
+      this.slideTimer = 0;
+      this.isCrouching = true;
+      this.targetEyeOffset = 0.52;
+    } else if (this.isReviving) {
+      this.isSliding = false;
+      this.slideTimer = 0;
+      this.isCrouching = true;
+      this.targetEyeOffset = 0.78;
+    } else {
+      if (this.isSliding) {
+        this.slideTimer -= safeDt;
+        if (this.slideTimer <= 0) {
+          this.isSliding = false;
+        }
       }
+      this.isCrouching = this.isSliding || holdCrouch;
+      this.targetEyeOffset = this.isSliding ? 0.46 : (this.isCrouching ? 0.74 : 1.18);
     }
-    this.isCrouching = this.isSliding || holdCrouch;
-    this.targetEyeOffset = this.isSliding ? 0.46 : (this.isCrouching ? 0.74 : 1.18);
     this.eyeOffset += (this.targetEyeOffset - this.eyeOffset) * Math.min(1, safeDt * 14);
 
     // Subtle ground check
@@ -635,7 +833,10 @@ export class PlayerController {
         this.coyoteTimer = Math.max(0, this.coyoteTimer - safeDt);
       }
 
-      if (this.touchJumpQueued) {
+      if (this.downed || this.isReviving) {
+        this.touchJumpQueued = false;
+        this.jumpBuffer = 0;
+      } else if (this.touchJumpQueued) {
         this.jumpBuffer = 0.12;
         this.touchJumpQueued = false;
       } else {
@@ -649,11 +850,13 @@ export class PlayerController {
 
       let wishX = fwdX * moveFwd + rightX * moveRight;
       let wishZ = fwdZ * moveFwd + rightZ * moveRight;
-      const sprinting = !this.isCrouching && !this.isAiming() && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && moveFwd > 0.25;
+      const sprinting = !this.downed && !this.isReviving && !this.isCrouching && !this.isAiming() && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && moveFwd > 0.25;
 
       const speedMul = (this.game.adminState && this.game.adminState.superSpeed) ? 1.55 : 1.0;
       let targetSpeed = 6.8;
-      if (this.isCrouching && !this.isSliding) targetSpeed = 3.9;
+      if (this.downed) targetSpeed = 1.2;
+      else if (this.isReviving) targetSpeed = 2.0;
+      else if (this.isCrouching && !this.isSliding) targetSpeed = 3.9;
       else if (this.isAiming()) targetSpeed = 4.6;
       else if (sprinting) targetSpeed = 9.0;
       targetSpeed *= speedMul;
@@ -673,8 +876,8 @@ export class PlayerController {
         const blend = Math.min(1, safeDt * ((mag < 0.05 && this.onGround) ? 18 : accel));
         this.body.velocity.x += (targetVx - this.body.velocity.x) * blend;
         this.body.velocity.z += (targetVz - this.body.velocity.z) * blend;
-        // Subtle strafe tilt
-        const targetRoll = -moveRight * 0.02;
+        // Subtle strafe tilt (or dramatic lean while downed)
+        const targetRoll = this.downed ? 0.09 : (-moveRight * 0.02);
         this.roll += (targetRoll - this.roll) * Math.min(1, safeDt * 10);
       }
 
@@ -684,7 +887,7 @@ export class PlayerController {
       }
 
       // Jump (coyote + buffer)
-      if (this.jumpBuffer > 0 && this.coyoteTimer > 0) {
+      if (!this.downed && !this.isReviving && this.jumpBuffer > 0 && this.coyoteTimer > 0) {
         this.body.velocity.y = 6.9;
         this.onGround = false;
         this.coyoteTimer = 0;
@@ -792,7 +995,7 @@ export class PlayerController {
     };
     const match = this.game && this.game.match;
     const lvl = this.aimAssistLevel || (this.aimAssist ? 'max' : 'off');
-    if (lvl === 'off' || !this.alive || this.spectating || !this.body || !match || match.state !== 'playing') {
+    if (lvl === 'off' || !this.alive || this.downed || this.isReviving || this.spectating || !this.body || !match || match.state !== 'playing') {
       resetAA();
       return;
     }

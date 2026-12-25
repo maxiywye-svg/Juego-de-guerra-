@@ -662,6 +662,118 @@ function _applySoldierWalkRifle(joints, t, moveAmp) {
   if (joints.handL) joints.handL.rotation.set(0.08 + s2 * 0.015 * k, 0.25, -0.18);
 }
 
+// 3D Jump pose: tucked knees, balanced leaning torso, weapon held ready
+function _applySoldierJumpPose(joints, jumpVelY, t) {
+  if (!joints) return;
+  const up = Math.max(-1, Math.min(1, jumpVelY / 6.0));
+  const wob = Math.sin(t * 8.0) * 0.04;
+  if (joints.pelvis) {
+    joints.pelvis.position.set(0, 0.94 + Math.max(0, up) * 0.05, 0);
+    joints.pelvis.rotation.set(0.14 - up * 0.16, 0, wob * 0.5);
+  }
+  if (joints.torso) joints.torso.rotation.set(0.18, -0.06, 0);
+  if (joints.head) joints.head.rotation.set(-0.14, 0.06, 0);
+  if (joints.legL) joints.legL.rotation.set(-0.78 - up * 0.22, 0.05, -0.06);
+  if (joints.legR) joints.legR.rotation.set(-0.32 + up * 0.18, -0.05, 0.06);
+  if (joints.shinL) joints.shinL.rotation.set(1.12, 0, 0);
+  if (joints.shinR) joints.shinR.rotation.set(0.86, 0, 0);
+  if (joints.footL) joints.footL.rotation.set(-0.35, 0, 0);
+  if (joints.footR) joints.footR.rotation.set(-0.22, 0, 0);
+  if (joints.armR) joints.armR.rotation.set(-0.76, 0.06, 0.24);
+  if (joints.forearmR) joints.forearmR.rotation.set(-1.08, 0, 0.12);
+  if (joints.armL) joints.armL.rotation.set(-1.12, -0.08, -0.42);
+  if (joints.forearmL) joints.forearmL.rotation.set(-0.56, 0, -0.24);
+}
+
+// 3D Slide pose: low pelvis, torso leaned back, left leg forward, right leg tucked
+function _applySoldierSlidePose(joints, t) {
+  if (!joints) return;
+  const jitter = Math.sin(t * 16.0) * 0.015;
+  if (joints.pelvis) {
+    joints.pelvis.position.set(0, 0.42 + jitter, 0);
+    joints.pelvis.rotation.set(-0.68, 0.10, -0.08);
+  }
+  if (joints.torso) joints.torso.rotation.set(0.22, -0.10, 0.05);
+  if (joints.head) joints.head.rotation.set(0.46, 0.02, 0.02);
+  if (joints.legL) joints.legL.rotation.set(-0.88, 0.08, -0.10);
+  if (joints.legR) joints.legR.rotation.set(-0.22, -0.18, 0.16);
+  if (joints.shinL) joints.shinL.rotation.set(0.16, 0, 0);
+  if (joints.shinR) joints.shinR.rotation.set(1.42, 0, 0);
+  if (joints.footL) joints.footL.rotation.set(-0.28, 0, 0);
+  if (joints.footR) joints.footR.rotation.set(-0.45, 0, 0);
+  if (joints.armR) joints.armR.rotation.set(-0.32, 0.05, 0.18);
+  if (joints.forearmR) joints.forearmR.rotation.set(-0.98, 0, 0.12);
+  if (joints.armL) joints.armL.rotation.set(-0.58, -0.08, -0.36);
+  if (joints.forearmL) joints.forearmL.rotation.set(-0.50, 0, -0.22);
+}
+
+// 3D Downed pose: reclining injured on ground (trailing limbs when dragged!)
+function _applySoldierDownedPose(joints, t, beingDragged = false) {
+  if (!joints) return;
+  const breath = Math.sin(t * 4.5) * 0.03;
+  if (joints.pelvis) {
+    joints.pelvis.position.set(0, beingDragged ? 0.25 : 0.28, 0);
+    joints.pelvis.rotation.set(beingDragged ? -1.42 : -1.22, 0.06, Math.sin(t * 2.2) * 0.04);
+  }
+  if (joints.torso) joints.torso.rotation.set(0.12 + breath, 0, 0);
+  if (joints.head) joints.head.rotation.set(0.35 + breath * 1.4, Math.sin(t * 1.8) * 0.12, 0.08);
+  if (joints.legL) joints.legL.rotation.set(beingDragged ? 0.08 : -0.24, 0.12, -0.10);
+  if (joints.legR) joints.legR.rotation.set(beingDragged ? 0.04 : -0.14, -0.12, 0.12);
+  if (joints.shinL) joints.shinL.rotation.set(beingDragged ? 0.18 : 0.62, 0, 0);
+  if (joints.shinR) joints.shinR.rotation.set(beingDragged ? 0.12 : 0.42, 0, 0);
+  if (joints.footL) joints.footL.rotation.set(-0.1, 0, 0);
+  if (joints.footR) joints.footR.rotation.set(-0.1, 0, 0);
+  if (joints.armR) joints.armR.rotation.set(beingDragged ? -1.65 : -0.45, 0.15, 0.25);
+  if (joints.forearmR) joints.forearmR.rotation.set(beingDragged ? -0.35 : -0.95, 0, 0.1);
+  if (joints.armL) joints.armL.rotation.set(beingDragged ? -1.55 : -0.38, -0.18, -0.28);
+  if (joints.forearmL) joints.forearmL.rotation.set(beingDragged ? -0.3 : -0.82, 0, -0.12);
+}
+
+// 3D Revive pose: kneeling low leaning forward with rhythmic healing motion
+function _applySoldierRevivePose(joints, t) {
+  if (!joints) return;
+  const pump = Math.sin(t * 8.5) * 0.12;
+  if (joints.pelvis) {
+    joints.pelvis.position.set(0, 0.52, 0);
+    joints.pelvis.rotation.set(0.18, 0, 0);
+  }
+  if (joints.torso) joints.torso.rotation.set(0.46 + pump * 0.25, 0, 0);
+  if (joints.head) joints.head.rotation.set(-0.18, 0, 0);
+  if (joints.legL) joints.legL.rotation.set(-1.18, 0.08, -0.06);
+  if (joints.legR) joints.legR.rotation.set(-0.42, -0.08, 0.06);
+  if (joints.shinL) joints.shinL.rotation.set(1.25, 0, 0);
+  if (joints.shinR) joints.shinR.rotation.set(1.58, 0, 0);
+  if (joints.footL) joints.footL.rotation.set(-0.1, 0, 0);
+  if (joints.footR) joints.footR.rotation.set(-0.6, 0, 0);
+  if (joints.armR) joints.armR.rotation.set(-1.18 + pump, 0.12, 0.18);
+  if (joints.forearmR) joints.forearmR.rotation.set(-0.42 - pump * 0.5, 0, 0);
+  if (joints.armL) joints.armL.rotation.set(-1.14 - pump * 0.6, -0.12, -0.18);
+  if (joints.forearmL) joints.forearmL.rotation.set(-0.48 + pump * 0.4, 0, 0);
+}
+
+// 3D Drag pose: crouched backward pull gripping wounded teammate's shoulders
+function _applySoldierDragPose(joints, t) {
+  if (!joints) return;
+  const s = Math.sin(t * 7.2);
+  const c = Math.cos(t * 7.2);
+  if (joints.pelvis) {
+    joints.pelvis.position.set(0, 0.68 + Math.abs(c) * 0.03, 0);
+    joints.pelvis.rotation.set(-0.12, s * 0.08, c * 0.03);
+  }
+  if (joints.torso) joints.torso.rotation.set(0.34, -s * 0.06, 0);
+  if (joints.head) joints.head.rotation.set(-0.22, 0, 0);
+  if (joints.legL) joints.legL.rotation.set(-0.48 + s * 0.36, 0.06, -0.04);
+  if (joints.legR) joints.legR.rotation.set(-0.48 - s * 0.36, -0.06, 0.04);
+  if (joints.shinL) joints.shinL.rotation.set(0.68 + Math.max(0, c) * 0.25, 0, 0);
+  if (joints.shinR) joints.shinR.rotation.set(0.68 + Math.max(0, -c) * 0.25, 0, 0);
+  if (joints.footL) joints.footL.rotation.set(-0.18, 0, 0);
+  if (joints.footR) joints.footR.rotation.set(-0.18, 0, 0);
+  if (joints.armR) joints.armR.rotation.set(-1.35 + c * 0.06, 0.14, 0.20);
+  if (joints.forearmR) joints.forearmR.rotation.set(-0.28, 0, 0);
+  if (joints.armL) joints.armL.rotation.set(-1.35 - c * 0.06, -0.14, -0.20);
+  if (joints.forearmL) joints.forearmL.rotation.set(-0.28, 0, 0);
+}
+
 // ----------------------------------------------------------------------------
 // BOT DIFFICULTY PRESETS (tuned strafing, burst control, cover fallback)
 // ----------------------------------------------------------------------------
@@ -669,17 +781,22 @@ export const BOT_DIFF = {
   easy: {
     speed: 2.6, accel: 9.5, range: 28, react: 0.72, fireInt: 0.44, spread: 0.105,
     dmg: 5, mag: 16, reload: 2.35, burst: 2, burstPause: 0.78, lowHp: 32, turnRate: 5.8,
-    hpMult: 0.75, hitScale: 0.62
+    hpMult: 0.75, hitScale: 0.62, canSlide: false, canJump: false, canRevive: true, canDrag: false, ignoresSuppression: false
   },
   normal: {
     speed: 3.15, accel: 11.5, range: 34, react: 0.56, fireInt: 0.34, spread: 0.078,
     dmg: 7, mag: 20, reload: 2.0, burst: 2, burstPause: 0.62, lowHp: 38, turnRate: 7.2,
-    hpMult: 0.85, hitScale: 0.72
+    hpMult: 0.85, hitScale: 0.72, canSlide: false, canJump: false, canRevive: true, canDrag: false, ignoresSuppression: false
   },
   hard: {
     speed: 4.95, accel: 19.5, range: 50, react: 0.15, fireInt: 0.14, spread: 0.022,
     dmg: 13, mag: 30, reload: 1.25, burst: 4, burstPause: 0.25, lowHp: 56, turnRate: 13.5,
-    hpMult: 1.15, hitScale: 1.05
+    hpMult: 1.15, hitScale: 1.05, canSlide: false, canJump: false, canRevive: true, canDrag: false, ignoresSuppression: false
+  },
+  extreme: {
+    speed: 5.55, accel: 23.0, range: 58, react: 0.08, fireInt: 0.105, spread: 0.013,
+    dmg: 16, mag: 36, reload: 1.0, burst: 5, burstPause: 0.16, lowHp: 75, turnRate: 17.5,
+    hpMult: 1.65, hitScale: 1.18, canSlide: true, canJump: true, canRevive: true, canDrag: true, ignoresSuppression: true
   }
 };
 
@@ -697,7 +814,37 @@ export class SquadDirector {
       enemy: { active: false, x: 0, y: 0, z: 0, nodeId: -1, timer: 0, priority: 0, reporterId: -1 }
     };
     this.noContactTimer = { ally: 0, enemy: 0 };
+    this._suppEvents = [];
     this.resetRound();
+  }
+
+  recordSuppression(shooterTeam, pos) {
+    if (!pos) return;
+    const now = (this.game && this.game.elapsedTime) || performance.now() * 0.001;
+    this._suppEvents.push({
+      team: shooterTeam === 'ally' ? 'ally' : 'enemy',
+      x: pos.x,
+      z: pos.z,
+      t: now
+    });
+    if (this._suppEvents.length > 48) {
+      this._suppEvents.shift();
+    }
+  }
+
+  getSuppressionAt(x, z, friendlyTeam, radius = 9.5) {
+    const now = (this.game && this.game.elapsedTime) || performance.now() * 0.001;
+    const rSq = radius * radius;
+    const foe = friendlyTeam === 'ally' ? 'enemy' : 'ally';
+    let count = 0;
+    for (let i = this._suppEvents.length - 1; i >= 0; i--) {
+      const e = this._suppEvents[i];
+      if (now - e.t > 2.2) continue;
+      if (e.team !== foe) continue;
+      const dx = e.x - x, dz = e.z - z;
+      if (dx * dx + dz * dz <= rSq) count++;
+    }
+    return count;
   }
 
   resetRound() {
@@ -709,6 +856,7 @@ export class SquadDirector {
     this.intel.enemy.active = false; this.intel.enemy.timer = 0; this.intel.enemy.priority = 0; this.intel.enemy.nodeId = -1;
     this.noContactTimer.ally = 0;
     this.noContactTimer.enemy = 0;
+    this._suppEvents.length = 0;
     this._tickTimer = 0;
   }
 
@@ -901,19 +1049,26 @@ export class SquadDirector {
     for (let ti = 0; ti < teams.length; ti++) {
       const teamKey = teams[ti];
       const members = [];
+      const downedMembers = [];
       const enemies = [];
       for (let i = 0; i < bots.length; i++) {
         const b = bots[i];
         if (!b || !b.alive || b.isDummy) continue;
         if (mode === 'tdm') {
-          if (b.team === teamKey) members.push(b);
-          else enemies.push({ x: b.pos.x, y: b.groundY || 0, z: b.pos.z });
+          if (b.team === teamKey) {
+            if (b.downed) downedMembers.push(b);
+            else members.push(b);
+          } else if (!b.downed) {
+            enemies.push({ x: b.pos.x, y: b.groundY || 0, z: b.pos.z });
+          }
         } else {
-          // FFA / waves: everyone fights each other & player
-          members.push(b);
+          if (!b.downed) members.push(b);
         }
       }
-      if (mode === 'tdm' && teamKey === 'enemy' && player && player.alive && !player.spectating) {
+      if (mode === 'tdm' && teamKey === 'ally' && player && player.alive && player.downed) {
+        downedMembers.push(player);
+      }
+      if (mode === 'tdm' && teamKey === 'enemy' && player && player.alive && !player.spectating && !player.downed) {
         enemies.push({ x: player.body.position.x, y: player.body.position.y - player.radius, z: player.body.position.z });
       }
       if (!members.length) continue;
@@ -922,6 +1077,8 @@ export class SquadDirector {
         // FFA / Waves: bots hunt closest other bot or player aggressively
         for (let i = 0; i < members.length; i++) {
           const b = members[i];
+          b.rescueTarget = null;
+          b.rescuePhase = 'none';
           let bestPos = null, bestD = Infinity;
           for (let j = 0; j < bots.length; j++) {
             const o = bots[j];
@@ -944,6 +1101,75 @@ export class SquadDirector {
         continue;
       }
 
+      // --- Rescue Assignment (Allies respect gunfire suppression; Extreme enemies ALWAYS drag to cover + cover fire!) ---
+      const assignedRescuerIds = new Set();
+      const assignedCoverIds = new Set();
+      for (let i = 0; i < members.length; i++) {
+        const b = members[i];
+        if (b.rescueTarget && (!b.rescueTarget.alive || !b.rescueTarget.downed)) {
+          b.rescueTarget = null;
+          b.rescuePhase = 'none';
+        }
+      }
+      if (downedMembers.length > 0 && members.length > 0) {
+        const dEnt = downedMembers[0];
+        const dPos = dEnt.body ? dEnt.body.position : dEnt.pos;
+        const isExtremeTeam = members.some((m) => m.cfg && m.cfg.ignoresSuppression);
+        const supp = this.getSuppressionAt(dPos.x, dPos.z, teamKey, 10.0);
+
+        if (isExtremeTeam || supp < 2) {
+          // Pick closest standing teammate to rescue/drag
+          let rescuer = null, bestD = Infinity;
+          for (let i = 0; i < members.length; i++) {
+            const m = members[i];
+            if (m.rescueTarget === dEnt && m.rescuePhase !== 'none') {
+              rescuer = m;
+              break;
+            }
+            const dd = Math.hypot(m.pos.x - dPos.x, m.pos.z - dPos.z);
+            if (dd < bestD) { bestD = dd; rescuer = m; }
+          }
+          if (rescuer) {
+            if (rescuer.rescueTarget !== dEnt) {
+              rescuer.rescueTarget = dEnt;
+              rescuer.rescuePhase = 'approach';
+              rescuer.dragTimer = 0;
+            }
+            rescuer.role = 'medic';
+            rescuer.tacticState = isExtremeTeam ? 'drag_rescue' : 'revive_rescue';
+            assignedRescuerIds.add(rescuer.id);
+
+            // If Extreme and at least 1 other teammate stands (3-bot scenario: 1 downed, 1 dragging, 1+ covering!)
+            if (isExtremeTeam && members.length >= 2) {
+              let coverer = null, bestCD = Infinity;
+              for (let i = 0; i < members.length; i++) {
+                const m = members[i];
+                if (m.id === rescuer.id) continue;
+                const dd = Math.hypot(m.pos.x - dPos.x, m.pos.z - dPos.z);
+                if (dd < bestCD) { bestCD = dd; coverer = m; }
+              }
+              if (coverer) {
+                coverer.role = 'cover';
+                coverer.tacticState = 'cover_rescue';
+                coverer.goalNode = ng.nearestNode(dPos.x, dPos.z, dPos.y || 0);
+                coverer.rescueTarget = null;
+                coverer.rescuePhase = 'none';
+                assignedCoverIds.add(coverer.id);
+              }
+            }
+          }
+        } else {
+          // Bullets are raining on the downed ally -> non-Extreme bots abort rescue until fire eases!
+          for (let i = 0; i < members.length; i++) {
+            const m = members[i];
+            if (m.rescueTarget === dEnt && m.rescuePhase !== 'revive') {
+              m.rescueTarget = null;
+              m.rescuePhase = 'none';
+            }
+          }
+        }
+      }
+
       const rec = this.intel[teamKey];
       const forceHunt = this.noContactTimer[teamKey] > 5.5 || (enemies.length > 0 && enemies.length <= 2);
 
@@ -961,6 +1187,9 @@ export class SquadDirector {
 
       for (let i = 0; i < members.length; i++) {
         const b = members[i];
+        if (assignedRescuerIds.has(b.id) || assignedCoverIds.has(b.id)) continue;
+        b.rescueTarget = null;
+        b.rescuePhase = 'none';
         if (rec.active && rec.priority >= 2 && rec.nodeId >= 0) {
           // 1-2 nearest teammates regroup directly onto contact; others flank via adjacent lane!
           if (i === closestIdx || i === closest2Idx || members.length <= 2) {
@@ -976,20 +1205,17 @@ export class SquadDirector {
             b.lane = ng.nodes[b.goalNode] ? ng.nodes[b.goalNode].lane : 'MID';
           }
         } else if (forceHunt && enemies.length > 0) {
-          // Split hunters across alive enemies (bots & player equally!)
           const ePos = enemies[i % enemies.length];
           b.role = 'hunter';
           b.tacticState = 'hunt';
           b.goalNode = ng.nearestNode(ePos.x, ePos.z, ePos.y);
           b.lane = ng.nodes[b.goalNode] ? ng.nodes[b.goalNode].lane : 'MID';
         } else {
-          // Execute team playbook: disperse cleanly across lanes!
           const plan = this._pickPlaybookPlan(teamKey, this.playbooks[teamKey], i, members.length);
           b.role = plan.role;
           b.lane = plan.lane;
           b.tacticState = 'spread';
           b.goalNode = plan.node;
-          // If already standing at playbook node, advance toward opposing half!
           if (b.curNode === plan.node && enemies.length > 0) {
             const ePos = enemies[i % enemies.length];
             b.tacticState = 'hunt';
@@ -1011,6 +1237,7 @@ export class Bot {
     this.botClass = (botClass === 'breacher' || botClass === 'sniper') ? botClass : 'assault';
     this.isBoss = Boolean(isBoss);
     this.team = team;
+    this.difficulty = difficulty || 'normal';
 
     const prefix = this.isBoss ? 'BOSS-' : (team === 'ally' ? 'ALIADO-' : (this.botClass === 'breacher' ? 'BREACH-' : (this.botClass === 'sniper' ? 'SNIPER-' : 'HOSTIL-')));
     this.name = prefix + id;
@@ -1019,7 +1246,7 @@ export class Bot {
     const base = BOT_DIFF[difficulty] || BOT_DIFF.normal;
     const hpMult = base.hpMult || 1.0;
     this.cfg = Object.assign({}, base);
-    this.weaponId = 'VX-47';
+    this.weaponId = this.difficulty === 'extreme' ? (id % 2 === 0 ? 'MK-18' : 'K-90') : 'VX-47';
     this.preferredMinDist = 8.5;
     this.preferredMaxDist = 17.5;
     this.maxHp = Math.round(100 * hpMult);
@@ -1032,13 +1259,13 @@ export class Bot {
       this.weaponId = 'M8-Breacher';
       this.maxHp = Math.round(125 * hpMult);
       this.cfg.speed *= 1.16;
-      this.cfg.range = Math.min(this.cfg.range, 21);
+      this.cfg.range = Math.min(this.cfg.range, this.difficulty === 'extreme' ? 28 : 21);
       this.cfg.dmg = Math.round(this.cfg.dmg * 1.45);
-      this.cfg.spread *= 1.55;
-      this.cfg.mag = 8;
-      this.cfg.reload = Math.max(1.5, this.cfg.reload * 1.12);
-      this.cfg.burst = 1;
-      this.cfg.burstPause = Math.max(0.72, base.fireInt * 3.4);
+      this.cfg.spread *= this.difficulty === 'extreme' ? 1.25 : 1.55;
+      this.cfg.mag = this.difficulty === 'extreme' ? 12 : 8;
+      this.cfg.reload = Math.max(1.1, this.cfg.reload * 1.12);
+      this.cfg.burst = this.difficulty === 'extreme' ? 2 : 1;
+      this.cfg.burstPause = Math.max(0.45, base.fireInt * 3.4);
       this.preferredMinDist = 3.5;
       this.preferredMaxDist = 9.0;
     } else if (this.botClass === 'sniper') {
@@ -1048,27 +1275,54 @@ export class Bot {
       this.cfg.range = Math.round(this.cfg.range * 1.42);
       this.cfg.dmg = Math.round(this.cfg.dmg * 2.55);
       this.cfg.spread *= 0.34;
-      this.cfg.mag = 5;
+      this.cfg.mag = this.difficulty === 'extreme' ? 8 : 5;
       this.cfg.reload = base.reload * 1.25;
-      this.cfg.react = Math.max(0.45, base.react + 0.38);
+      this.cfg.react = Math.max(this.difficulty === 'extreme' ? 0.28 : 0.45, base.react + 0.26);
       this.cfg.burst = 1;
-      this.cfg.burstPause = 1.65;
+      this.cfg.burstPause = this.difficulty === 'extreme' ? 1.15 : 1.65;
       this.preferredMinDist = 16.0;
       this.preferredMaxDist = 30.0;
+    } else if (this.difficulty === 'extreme') {
+      // Extreme assault bots wield upgraded heavy rifles (MK-18 / K-90)
+      this.cfg.dmg = Math.round(this.cfg.dmg * 1.18);
+      this.cfg.mag = 40;
     }
 
     if (this.isBoss) {
-      this.maxHp = 260;
+      this.maxHp = this.difficulty === 'extreme' ? 380 : 260;
       this.radius = 0.54;
       this.halfHeight = 1.12;
       this.cfg.dmg = Math.round(this.cfg.dmg * 1.22);
       this.cfg.burst = Math.min(6, this.cfg.burst + 2);
       this.cfg.mag = Math.round(this.cfg.mag * 1.5);
-      this.cfg.lowHp = 80;
+      this.cfg.lowHp = 95;
     }
 
     this.hp = this.maxHp;
     this.alive = true;
+    this.downed = false;
+    this.bleedoutTimer = 0;
+    this.downedHp = 0;
+    this.maxDownedHp = this.difficulty === 'extreme' ? 65 : 55;
+    this.reviveProgress = 0;
+    this.draggedBy = null;
+    this.rescueTarget = null;
+    this.rescuePhase = 'none';
+    this.rescueCoverPos = new THREE.Vector3();
+    this.dragTimer = 0;
+
+    // Jump & Slide physics (active in Extremo + anti-stuck hop)
+    this.isSliding = false;
+    this.slideTimer = 0;
+    this.slideCooldown = 0;
+    this.slideDirX = 0;
+    this.slideDirZ = 0;
+    this.isJumping = false;
+    this.jumpVelY = 0;
+    this.jumpOffsetY = 0;
+    this.jumpCooldown = 0;
+    this.stuckCount = 0;
+
     this.yaw = 0;
     this.stride = Math.random() * 6.28;
     this.ammo = this.cfg.mag;
@@ -1156,6 +1410,22 @@ export class Bot {
     this.vel.set(0, 0, 0);
     this.hp = this.maxHp;
     this.alive = true;
+    this.downed = false;
+    this.bleedoutTimer = 0;
+    this.downedHp = 0;
+    this.reviveProgress = 0;
+    this.draggedBy = null;
+    this.rescueTarget = null;
+    this.rescuePhase = 'none';
+    this.dragTimer = 0;
+    this.isSliding = false;
+    this.slideTimer = 0;
+    this.slideCooldown = 0;
+    this.isJumping = false;
+    this.jumpVelY = 0;
+    this.jumpOffsetY = 0;
+    this.jumpCooldown = 0;
+    this.stuckCount = 0;
     this.ammo = this.cfg.mag;
     const _m = this.game.map;
     const _mode = this.game.match ? this.game.match.mode : 'ffa';
@@ -1203,15 +1473,121 @@ export class Bot {
     this.mesh.rotation.y = this.yaw;
   }
 
+  _hasStandingTeammate() {
+    const bots = this.game && Array.isArray(this.game.bots) ? this.game.bots : [];
+    for (let i = 0; i < bots.length; i++) {
+      const b = bots[i];
+      if (!b || b === this || !b.alive || b.downed || b.isDummy) continue;
+      if (b.team === this.team) return true;
+    }
+    if (this.team === 'ally' && this.game.player && this.game.player.alive && !this.game.player.downed && !this.game.player.spectating) {
+      return true;
+    }
+    return false;
+  }
+
+  _reviveFromDowned(reviver) {
+    if (!this.alive || !this.downed) return false;
+    this.downed = false;
+    this.bleedoutTimer = 0;
+    this.reviveProgress = 0;
+    this.draggedBy = null;
+    this.hp = Math.max(25, Math.round(this.maxHp * 0.65));
+    this.visual.setHealthRatio(this.hp / this.maxHp);
+    if (this.game.hud && this.game.hud.showToast) {
+      if (this.team === 'ally') {
+        this.game.hud.showToast(`${this.name} REVIVIDO`, false, 1.8);
+      } else {
+        this.game.hud.showToast(`¡${this.name} FUE REVIVIDO!`, true, 2.0);
+      }
+    }
+    return true;
+  }
+
+  _finalizeDeath(attacker, isHead, wasFinished = false) {
+    if (!this.alive) return;
+    this.alive = false;
+    this.downed = false;
+    this.draggedBy = null;
+    this.rescueTarget = null;
+    this.rescuePhase = 'none';
+    this.mesh.visible = false;
+    this.visual.setHitFlash(false);
+    if (this._laserLine) this._laserLine.visible = false;
+    if (wasFinished && attacker === this.game.player && this.game.hud && this.game.hud.showToast) {
+      this.game.hud.showToast(`¡${this.name} REMATADO!`, false, 1.6);
+    }
+    if (this.game.match && typeof this.game.match.onEntityKilled === 'function') {
+      this.game.match.onEntityKilled(attacker, this, isHead);
+    }
+  }
+
+  _findSafeCoverSpot(originPos, threatPos) {
+    const _m = this.game.map;
+    if (!_m || !_m.solidBoxes) return originPos.clone();
+    const ox = originPos.x, oz = originPos.z;
+    const baseY = (this.groundY || 0) + 1.25;
+    let tx = ox, tz = oz;
+    if (threatPos) {
+      tx = threatPos.x;
+      tz = threatPos.z;
+    } else if (this.game.player && this.game.player.body) {
+      tx = this.game.player.body.position.x;
+      tz = this.game.player.body.position.z;
+    }
+    const maxB = (_m.bounds || 55) - 2.0;
+    let bestX = ox, bestZ = oz, bestScore = -1e9;
+    const awayA = Math.atan2(ox - tx, oz - tz);
+    for (let ring = 0; ring < 2; ring++) {
+      const dist = ring === 0 ? 5.5 : 8.5;
+      for (let k = 0; k < 10; k++) {
+        const a = awayA + (k - 4.5) * 0.55;
+        const cx = Math.max(-maxB, Math.min(maxB, ox + Math.sin(a) * dist));
+        const cz = Math.max(-maxB, Math.min(maxB, oz + Math.cos(a) * dist));
+        const nb = _m.getNearbySolidBoxes ? _m.getNearbySolidBoxes(cx, cz, 1.2, this._nearbyBoxes) : _m.solidBoxes;
+        let blocked = false;
+        for (let i = 0; i < nb.length; i++) {
+          const b = nb[i];
+          if (b.maxY < (this.groundY || 0) + 0.6 || b.minY > (this.groundY || 0) + 1.8) continue;
+          if (cx + 0.6 > b.minX && cx - 0.6 < b.maxX && cz + 0.6 > b.minZ && cz - 0.6 < b.maxZ) {
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
+        const ddx = tx - cx, ddz = tz - cz;
+        const dT = Math.hypot(ddx, ddz) || 1;
+        const hitD = _raySolidBoxesDist(cx, baseY, cz, ddx / dT, 0, ddz / dT, dT - 0.3, _m.solidBoxes);
+        const occluded = hitD < dT - 0.35;
+        const sc = (occluded ? 60 : 0) + dT * 0.5 - dist * 0.8;
+        if (sc > bestScore) { bestScore = sc; bestX = cx; bestZ = cz; }
+      }
+    }
+    const gy = _m.getGroundHeight ? _m.getGroundHeight(bestX, bestZ, this.groundY || 0) : (this.groundY || 0);
+    return new THREE.Vector3(bestX, gy, bestZ);
+  }
+
   takeDamage(amount, attacker, isHead) {
     if (!this.alive || (this.game.match && (this.game.match.isCountdown || this.game.match.state === 'loadout'))) return false;
     if (this.inOwnSafeZone && this.game.match && this.game.match.mode === 'tdm') return false;
-    this.hp = Math.max(0, this.hp - amount);
-    this.visual.setHealthRatio(this.hp / this.maxHp);
 
     // Brief tactile hit-flash feedback
     this.hitFlashTimer = 0.085;
     this.visual.setHitFlash(true);
+
+    // If already downed: allow finishing off (REMATAR!)
+    if (this.downed) {
+      this.downedHp = Math.max(0, this.downedHp - amount);
+      this.visual.setHealthRatio(this.downedHp / Math.max(1, this.maxDownedHp));
+      if (this.downedHp <= 0) {
+        this._finalizeDeath(attacker, isHead, true);
+        return true;
+      }
+      return false;
+    }
+
+    this.hp = Math.max(0, this.hp - amount);
+    this.visual.setHealthRatio(this.hp / this.maxHp);
 
     // Immediate tactical reaction: dodge & prioritize attacker + alert squad
     this.alertTimer = 4.2;
@@ -1232,20 +1608,44 @@ export class Bot {
     }
 
     if (this.hp <= 0) {
-      this.alive = false;
-      this.mesh.visible = false;
-      this.visual.setHitFlash(false);
-      if (this._laserLine) this._laserLine.visible = false;
-      if (this.game.match && typeof this.game.match.onEntityKilled === 'function') {
-        this.game.match.onEntityKilled(attacker, this, isHead);
+      const mode = this.game.match ? this.game.match.mode : 'ffa';
+      const canGoDowned = (mode === 'tdm' || mode === 'admin') && !this.isDummy && (
+        this.team === 'ally' || this.difficulty === 'extreme'
+      ) && this._hasStandingTeammate();
+
+      if (canGoDowned) {
+        this.downed = true;
+        this.bleedoutTimer = 8.0;
+        this.downedHp = this.maxDownedHp;
+        this.reviveProgress = 0;
+        this.hp = 1;
+        this.draggedBy = null;
+        this.rescueTarget = null;
+        this.rescuePhase = 'none';
+        this.isSliding = false;
+        this.isJumping = false;
+        this.jumpOffsetY = 0;
+        this.vel.set(0, 0, 0);
+        if (this._laserLine) this._laserLine.visible = false;
+        this.visual.setHealthRatio(1);
+        if (attacker === this.game.player && this.game.hud && this.game.hud.showToast) {
+          this.game.hud.showToast(
+            this.team === 'ally' ? '¡ALIADO HERIDO!' : 'BOT HERIDO — ¡REMÁTALO ANTES QUE LO REVIVAN!',
+            true,
+            2.2
+          );
+        }
+        return false;
       }
+
+      this._finalizeDeath(attacker, isHead, false);
       return true;
     }
     return false;
   }
 
   _hasLOS(targetPos, isPlayer = false) {
-    const eyeY = (this.groundY || 0) + (this.isBoss ? 1.88 : 1.52);
+    const eyeY = (this.groundY || 0) + (this.isSliding ? 0.72 : (this.isBoss ? 1.88 : 1.52)) + (this.jumpOffsetY || 0);
     const ox = this.pos.x, oz = this.pos.z;
     const pEye = (this.game.player && this.game.player.eyeOffset) ? this.game.player.eyeOffset : 1.18;
     const tx = targetPos.x, ty = isPlayer ? targetPos.y + pEye - 0.14 : ((targetPos.y || 0.9) + 0.45), tz = targetPos.z;
@@ -1254,9 +1654,9 @@ export class Bot {
     if (dist > this.cfg.range || dist < 0.1) return false;
     const inv = 1 / dist;
     const hitDist = _raySolidBoxesDist(
-      ox, eyeY, oz, dx * inv, dy * inv, dz * inv, dist - 0.25, this.game.map.solidBoxes
+      ox, eyeY, oz, dx * inv, dy * inv, dz * inv, dist - 0.14, this.game.map.solidBoxes
     );
-    if (hitDist < dist - 0.26) return false;
+    if (hitDist < dist - 0.15) return false;
     if (this.game.grenades && typeof this.game.grenades.isObscuredBySmoke === 'function') {
       if (this.game.grenades.isObscuredBySmoke(ox, eyeY, oz, tx, ty, tz)) return false;
     }
@@ -1280,12 +1680,12 @@ export class Bot {
 
     let bestScore = Infinity;
 
-    const evalCandidate = (ent, pos, isPlayer, hp, maxHp) => {
+    const evalCandidate = (ent, pos, isPlayer, hp, maxHp, isDowned = false) => {
       const dist = Math.hypot(pos.x - this.pos.x, pos.z - this.pos.z);
       const los = dist <= this.cfg.range && this._hasLOS(pos, isPlayer);
 
-      // Equal weights between opposing bots and player (zero aimbot bias toward player)
-      let score = dist + (los ? -60 : 20);
+      // Equal weights between opposing bots and player (standing threats prioritized over downed)
+      let score = dist + (los ? -60 : 20) + (isDowned ? 18 : 0);
       if (ent === this.lastAttacker && this.attackerTimer > 0) score -= 12;
       if (hp < maxHp * 0.4) score -= 5;
 
@@ -1301,7 +1701,7 @@ export class Bot {
 
     const p = this.game.player;
     if (p && p.alive && !(mode === 'tdm' && p.inOwnSafeZone) && (mode !== 'tdm' || this.team !== 'ally')) {
-      evalCandidate(p, p.body.position, true, p.hp, p.maxHp);
+      evalCandidate(p, p.body.position, true, p.hp, p.maxHp, Boolean(p.downed));
     }
     const bots = this.game.bots;
     for (let i = 0; i < bots.length; i++) {
@@ -1309,7 +1709,7 @@ export class Bot {
       if (b === this || !b.alive) continue;
       if ((mode === 'tdm' || mode === 'waves') && b.team === this.team) continue;
       if (mode === 'tdm' && b.inOwnSafeZone) continue;
-      evalCandidate(b, b.pos, false, b.hp, b.maxHp);
+      evalCandidate(b, b.pos, false, b.hp, b.maxHp, Boolean(b.downed));
     }
     return out.ent ? out : null;
   }
@@ -1423,6 +1823,43 @@ export class Bot {
       this.visual.parts.rightHip.rotation.x = 0;
       if (this._laserLine) this._laserLine.visible = false;
       return;
+    }
+
+    // 2. Downed state (8s bleedout, can be dragged by Extreme teammate or finished off)
+    if (this.downed) {
+      this.vel.set(0, 0, 0);
+      if (this._laserLine) this._laserLine.visible = false;
+      const isBeingDragged = Boolean(this.draggedBy && this.draggedBy.alive && !this.draggedBy.downed && this.draggedBy.rescuePhase === 'drag');
+      if (!isBeingDragged) {
+        this.draggedBy = null;
+        this.bleedoutTimer -= dt;
+      }
+      if (this.bleedoutTimer <= 0) {
+        this._finalizeDeath(null, false, false);
+        return;
+      }
+      this.visual.setHealthRatio(Math.max(0.05, this.bleedoutTimer / 8.0));
+      this.mesh.position.set(this.pos.x, this.groundY || 0, this.pos.z);
+      this.mesh.rotation.y = this.yaw;
+      this.stride += dt * (isBeingDragged ? 2.6 : 1.0);
+      _applySoldierDownedPose(this.visual.joints, this.stride, isBeingDragged);
+      return;
+    }
+
+    if (this.slideCooldown > 0) this.slideCooldown = Math.max(0, this.slideCooldown - dt);
+    if (this.jumpCooldown > 0) this.jumpCooldown = Math.max(0, this.jumpCooldown - dt);
+    if (this.isSliding) {
+      this.slideTimer -= dt;
+      if (this.slideTimer <= 0) this.isSliding = false;
+    }
+    if (this.isJumping) {
+      this.jumpVelY -= 18.5 * dt;
+      this.jumpOffsetY += this.jumpVelY * dt;
+      if (this.jumpOffsetY <= 0) {
+        this.jumpOffsetY = 0;
+        this.jumpVelY = 0;
+        this.isJumping = false;
+      }
     }
 
     if (this.reloading) {
@@ -1539,13 +1976,100 @@ export class Bot {
         speedMul = 1.18;
       }
     }
+    let isActivelyRescuing = false;
+    let isActivelyDragging = false;
+    let isActivelyReviving = false;
+
     if (this.inOwnSafeZone && _mapRef && _mapRef.safeZonesActive) {
       // Skip combat detours while exiting bunker
+    } else if (this.rescueTarget && this.rescueTarget.alive && this.rescueTarget.downed) {
+      const rt = this.rescueTarget;
+      const rPos = rt.body ? rt.body.position : rt.pos;
+      const rDist = Math.hypot(rPos.x - this.pos.x, rPos.z - this.pos.z);
+      const sd = this.game.squadDirector;
+      const supp = sd ? sd.getSuppressionAt(rPos.x, rPos.z, this.team, 10.0) : 0;
+
+      // Non-Extreme bots obey suppression rule: abort approach if bullets rain down
+      if (!this.cfg.ignoresSuppression && supp >= 2 && this.rescuePhase !== 'revive') {
+        this.rescueTarget = null;
+        this.rescuePhase = 'none';
+      } else {
+        isActivelyRescuing = true;
+        if (this.rescuePhase === 'approach') {
+          if (rDist <= 1.85) {
+            if (this.cfg.canDrag && rt !== this.game.player && (supp >= 1 || hasLoS)) {
+              const threatPos = (target && target.pos) ? target.pos : null;
+              this.rescueCoverPos.copy(this._findSafeCoverSpot(rPos, threatPos));
+              const cDist = Math.hypot(this.rescueCoverPos.x - rPos.x, this.rescueCoverPos.z - rPos.z);
+              if (cDist > 2.2) {
+                this.rescuePhase = 'drag';
+                this.dragTimer = 0;
+                rt.draggedBy = this;
+              } else {
+                this.rescuePhase = 'revive';
+              }
+            } else {
+              this.rescuePhase = 'revive';
+            }
+          } else {
+            if (_ng && rDist > 9.5) {
+              const rn = _ng.nearestNode(rPos.x, rPos.z, rPos.y || 0);
+              if (!steerViaNavNode(rn, false)) {
+                dx = rPos.x - this.pos.x;
+                dz = rPos.z - this.pos.z;
+              }
+            } else {
+              dx = rPos.x - this.pos.x;
+              dz = rPos.z - this.pos.z;
+            }
+            speedMul = this.cfg.canSlide ? 1.24 : 1.15;
+          }
+        } else if (this.rescuePhase === 'drag' && rt !== this.game.player) {
+          isActivelyDragging = true;
+          this.dragTimer += dt;
+          rt.draggedBy = this;
+          const cx = this.rescueCoverPos.x - this.pos.x;
+          const cz = this.rescueCoverPos.z - this.pos.z;
+          const cDist = Math.hypot(cx, cz);
+          if (cDist < 1.35 || this.dragTimer > 3.2) {
+            rt.draggedBy = null;
+            this.rescuePhase = 'revive';
+          } else {
+            dx = cx;
+            dz = cz;
+            speedMul = 0.62;
+          }
+        } else {
+          // Revive phase (kneel near wounded teammate and hold 2.2s)
+          this.rescuePhase = 'revive';
+          isActivelyReviving = true;
+          rt.draggedBy = null;
+          dx = 0;
+          dz = 0;
+          if (rDist > 2.8) {
+            this.rescuePhase = 'approach';
+          } else {
+            const revDur = rt === this.game.player ? 2.4 : 2.1;
+            rt.reviveProgress = Math.min(1, (rt.reviveProgress || 0) + dt / revDur);
+            if (rt.reviveProgress >= 1) {
+              if (rt === this.game.player && rt._reviveFromDowned) {
+                rt._reviveFromDowned(this);
+              } else if (rt._reviveFromDowned) {
+                rt._reviveFromDowned(this);
+              }
+              this.rescueTarget = null;
+              this.rescuePhase = 'none';
+              isActivelyRescuing = false;
+              isActivelyReviving = false;
+            }
+          }
+        }
+      }
     } else if (this.unstuckTimer > 0) {
       this.unstuckTimer -= dt;
       dx = this.unstuckDir.x;
       dz = this.unstuckDir.z;
-      speedMul = 1.05;
+      speedMul = 1.08;
     } else if (lowHp && medkit && (!hasLoS || this.hp < this.maxHp * 0.36 || this.reloading)) {
       const md = Math.hypot(medkit.pos.x - this.pos.x, medkit.pos.z - this.pos.z);
       if (_ng && md > 10.0) {
@@ -1563,7 +2087,7 @@ export class Bot {
       this.strafeTimer -= dt;
       if (this.strafeTimer <= 0) {
         this.strafeDir = -this.strafeDir;
-        this.strafeTimer = (lowHp || this.reloading ? 0.45 : 0.68) + Math.random() * 0.78;
+        this.strafeTimer = (lowHp || this.reloading ? 0.42 : 0.62) + Math.random() * 0.68;
       }
       const tx = target.pos.x - this.pos.x, tz = target.pos.z - this.pos.z;
       const dist = target.dist || 1;
@@ -1575,7 +2099,6 @@ export class Bot {
       dz = nx * this.strafeDir * strafeScale;
 
       if (this.reloading || lowHp) {
-        // Cover fallback bias: retreat + sidestep harder toward open flank
         dx -= nx * 0.95;
         dz -= nz * 0.95;
         speedMul = 1.08;
@@ -1585,6 +2108,20 @@ export class Bot {
       } else if (dist > this.preferredMaxDist) {
         dx += nx * (this.botClass === 'breacher' ? 0.95 : 0.74);
         dz += nz * (this.botClass === 'breacher' ? 0.95 : 0.74);
+      }
+
+      // Extremo tactical slide & jump maneuvers during active gunfights!
+      if (this.cfg.canSlide && !this.isSliding && !this.isJumping && this.slideCooldown <= 0 && Math.random() < dt * 0.85) {
+        const sLen = Math.hypot(dx, dz) || 1;
+        this.isSliding = true;
+        this.slideTimer = 0.56;
+        this.slideCooldown = 2.1 + Math.random() * 1.4;
+        this.slideDirX = dx / sLen;
+        this.slideDirZ = dz / sLen;
+      } else if (this.cfg.canJump && !this.isJumping && !this.isSliding && this.jumpCooldown <= 0 && Math.random() < dt * 0.52) {
+        this.isJumping = true;
+        this.jumpVelY = 6.0;
+        this.jumpCooldown = 2.4 + Math.random() * 1.6;
       }
     } else if (this.lastSeenTimer > 0) {
       const lx = this.lastSeenPos.x - this.pos.x;
@@ -1621,7 +2158,6 @@ export class Bot {
     } else if (_ng && this.goalNode >= 0 && steerViaNavNode(this.goalNode, true)) {
       speedMul = this.tacticState === 'hunt' ? 1.06 : (this.tacticState === 'regroup' ? 1.08 : 1.0);
     } else if (target && target.pos) {
-      // Direct fallback pursuit of nearest alive enemy (bot or player!)
       if (_ng) {
         const tn = _ng.nearestNode(target.pos.x, target.pos.z, target.pos.y || 0);
         if (!steerViaNavNode(tn, false)) {
@@ -1643,47 +2179,48 @@ export class Bot {
       }
     }
 
-    // Stronger separation between bots + mild cohesion when regrouping
-    for (let i = 0; i < allBots.length; i++) {
-      const o = allBots[i];
-      if (o === this || !o.alive) continue;
-      const sx = this.pos.x - o.pos.x, sz = this.pos.z - o.pos.z;
-      const dSq = sx * sx + sz * sz;
-      if (dSq < 7.84 && dSq > 0.001) {
-        const d = Math.sqrt(dSq);
-        const w = (2.8 - d) * 0.95;
-        dx += (sx / d) * w;
-        dz += (sz / d) * w;
-      } else if (
-        this.tacticState === 'regroup' && !hasLoS &&
-        o.team === this.team && o.tacticState === 'regroup' &&
-        dSq > 30.25 && dSq < 144.0
-      ) {
-        // Gentle pull toward regrouping teammates so squads push together
-        const d = Math.sqrt(dSq);
-        dx -= (sx / d) * 0.24;
-        dz -= (sz / d) * 0.24;
+    // Separation between bots (relaxed when dragging/reviving teammate)
+    if (!isActivelyReviving) {
+      for (let i = 0; i < allBots.length; i++) {
+        const o = allBots[i];
+        if (o === this || !o.alive || o === this.rescueTarget) continue;
+        const sx = this.pos.x - o.pos.x, sz = this.pos.z - o.pos.z;
+        const dSq = sx * sx + sz * sz;
+        if (dSq < 7.84 && dSq > 0.001) {
+          const d = Math.sqrt(dSq);
+          const w = (2.8 - d) * 0.95;
+          dx += (sx / d) * w;
+          dz += (sz / d) * w;
+        } else if (
+          this.tacticState === 'regroup' && !hasLoS &&
+          o.team === this.team && o.tacticState === 'regroup' &&
+          dSq > 30.25 && dSq < 144.0
+        ) {
+          const d = Math.sqrt(dSq);
+          dx -= (sx / d) * 0.24;
+          dz -= (sz / d) * 0.24;
+        }
       }
     }
 
     const dLen = Math.hypot(dx, dz);
     if (dLen > 0.01) { dx /= dLen; dz /= dLen; }
 
-    // Throttled zero-GC wall avoidance (~12Hz)
-    if (dLen > 0.01 && this.unstuckTimer <= 0) {
+    // Throttled zero-GC 4-ray corner whisker wall avoidance (~12Hz)
+    if (dLen > 0.01 && this.unstuckTimer <= 0 && !isActivelyReviving) {
       this._avoidScanTimer -= dt;
       if (this._avoidScanTimer <= 0) {
-        this._avoidScanTimer = 0.08 + Math.random() * 0.03;
+        this._avoidScanTimer = 0.075 + Math.random() * 0.03;
         const baseA = Math.atan2(dx, dz);
-        const dc = this._castWallDist(baseA, 2.5);
-        if (dc < 2.2) {
+        const dc = this._castWallDist(baseA, 2.7);
+        if (dc < 2.35) {
           if (this.avoidSide === 0) {
-            const dl = this._castWallDist(baseA - 0.5, 2.8) + this._castWallDist(baseA - 0.95, 2.2);
-            const dr = this._castWallDist(baseA + 0.5, 2.8) + this._castWallDist(baseA + 0.95, 2.2);
+            const dl = this._castWallDist(baseA - 0.52, 3.0) + this._castWallDist(baseA - 1.05, 2.4);
+            const dr = this._castWallDist(baseA + 0.52, 3.0) + this._castWallDist(baseA + 1.05, 2.4);
             this.avoidSide = dl > dr ? -1 : 1;
-            this.avoidTimer = 0.45;
+            this.avoidTimer = 0.48;
           }
-          this._cachedTurn = this.avoidSide * (dc < 1.1 ? 1.35 : 0.95);
+          this._cachedTurn = this.avoidSide * (dc < 1.15 ? 1.42 : 0.98);
         } else {
           this._cachedTurn = 0;
         }
@@ -1695,10 +2232,18 @@ export class Bot {
       }
     }
 
-    const targetSpd = this.cfg.speed * speedMul;
-    const fac = 1 - Math.exp(-this.cfg.accel * dt);
-    this.vel.x += (dx * targetSpd - this.vel.x) * fac;
-    this.vel.z += (dz * targetSpd - this.vel.z) * fac;
+    if (this.isSliding && !isActivelyRescuing) {
+      const slideSpd = this.cfg.speed * 1.48 * (0.45 + 0.55 * (this.slideTimer / 0.56));
+      this.vel.x = this.slideDirX * slideSpd;
+      this.vel.z = this.slideDirZ * slideSpd;
+    } else if (isActivelyReviving) {
+      this.vel.set(0, 0, 0);
+    } else {
+      const targetSpd = this.cfg.speed * speedMul;
+      const fac = 1 - Math.exp(-this.cfg.accel * dt);
+      this.vel.x += (dx * targetSpd - this.vel.x) * fac;
+      this.vel.z += (dz * targetSpd - this.vel.z) * fac;
+    }
     this.pos.x += this.vel.x * dt;
     this.pos.z += this.vel.z * dt;
 
@@ -1713,35 +2258,69 @@ export class Bot {
       this.pos.y = this.groundY + this.halfHeight;
     }
 
-    this.stuckTimer += dt;
-    if (this.stuckTimer > 0.55) {
-      const sdx = this.pos.x - this.stuckAnchor.x, sdz = this.pos.z - this.stuckAnchor.z;
-      if (sdx * sdx + sdz * sdz < 0.10) {
-        this.strafeDir = -this.strafeDir;
-        this.avoidSide = 0;
-        if (_ng) {
-          const nn = _ng.nodes[_ng.nearestNode(this.pos.x, this.pos.z, this.groundY || 0)];
-          const ux = nn.x - this.pos.x, uz = nn.z - this.pos.z;
-          const ul = Math.hypot(ux, uz);
-          if (ul > 0.6) {
-            this.unstuckDir.set(ux / ul, 0, uz / ul);
+    // Pull downed teammate smoothly behind rescuer during Extreme drag!
+    if (isActivelyDragging && this.rescueTarget && this.rescueTarget.alive && this.rescueTarget.downed) {
+      const rt = this.rescueTarget;
+      const pullA = Math.atan2(this.vel.x || dx, this.vel.z || dz);
+      const backX = this.pos.x - Math.sin(pullA) * 0.95;
+      const backZ = this.pos.z - Math.cos(pullA) * 0.95;
+      rt.pos.x += (backX - rt.pos.x) * Math.min(1, dt * 10);
+      rt.pos.z += (backZ - rt.pos.z) * Math.min(1, dt * 10);
+      if (_m.getGroundHeight) {
+        rt.groundY = _m.getGroundHeight(rt.pos.x, rt.pos.z, rt.groundY);
+        rt.pos.y = rt.groundY + rt.halfHeight;
+      }
+      rt.yaw = Math.atan2(this.pos.x - rt.pos.x, this.pos.z - rt.pos.z);
+    }
+
+    // Anti-stuck watchdog (skips while intentionally holding position to revive)
+    if (!isActivelyReviving) {
+      this.stuckTimer += dt;
+      if (this.stuckTimer > 0.45) {
+        const sdx = this.pos.x - this.stuckAnchor.x, sdz = this.pos.z - this.stuckAnchor.z;
+        if (sdx * sdx + sdz * sdz < 0.08 && dLen > 0.1) {
+          this.stuckCount += 1;
+          this.strafeDir = -this.strafeDir;
+          this.avoidSide = 0;
+          const a = this._pickClearestDirection();
+          if (_ng && this.stuckCount < 2) {
+            const nn = _ng.nodes[_ng.nearestNode(this.pos.x, this.pos.z, this.groundY || 0)];
+            const ux = nn.x - this.pos.x, uz = nn.z - this.pos.z;
+            const ul = Math.hypot(ux, uz);
+            if (ul > 0.6) this.unstuckDir.set(ux / ul, 0, uz / ul);
+            else this.unstuckDir.set(Math.sin(a), 0, Math.cos(a));
           } else {
-            const a = this._pickClearestDirection();
             this.unstuckDir.set(Math.sin(a), 0, Math.cos(a));
           }
-        } else {
-          const a = this._pickClearestDirection();
-          this.unstuckDir.set(Math.sin(a), 0, Math.cos(a));
+          // Hop to clear low edges / corners!
+          if (!this.isJumping && this.jumpCooldown <= 0) {
+            this.isJumping = true;
+            this.jumpVelY = 5.2;
+            this.jumpCooldown = 1.2;
+          }
+          // Hard corner escape nudge after 2 consecutive stalls
+          if (this.stuckCount >= 2) {
+            this.pos.x += this.unstuckDir.x * 0.42;
+            this.pos.z += this.unstuckDir.z * 0.42;
+            this.stuckCount = 0;
+          }
+          this.unstuckTimer = 0.55;
+          this.waypoint = null;
+        } else if (sdx * sdx + sdz * sdz >= 0.18) {
+          this.stuckCount = 0;
         }
-        this.unstuckTimer = 0.45;
-        this.waypoint = null;
+        this.stuckAnchor.copy(this.pos);
+        this.stuckTimer = 0;
       }
-      this.stuckAnchor.copy(this.pos);
-      this.stuckTimer = 0;
     }
 
     let wantYaw = this.yaw;
-    if (hasLoS && target) {
+    if (isActivelyReviving && this.rescueTarget) {
+      const rp = this.rescueTarget.body ? this.rescueTarget.body.position : this.rescueTarget.pos;
+      wantYaw = Math.atan2(rp.x - this.pos.x, rp.z - this.pos.z);
+    } else if (isActivelyDragging && this.rescueTarget) {
+      wantYaw = Math.atan2(this.rescueTarget.pos.x - this.pos.x, this.rescueTarget.pos.z - this.pos.z);
+    } else if (hasLoS && target) {
       wantYaw = Math.atan2(target.pos.x - this.pos.x, target.pos.z - this.pos.z);
     } else if (this.lastSeenTimer > 2.5) {
       wantYaw = Math.atan2(this.lastSeenPos.x - this.pos.x, this.lastSeenPos.z - this.pos.z);
@@ -1757,10 +2336,9 @@ export class Bot {
 
     this.fireTimer = Math.max(0, this.fireTimer - dt);
     let showLaser = false;
-    if (hasLoS && target && !this.reloading) {
+    if (!isActivelyDragging && !isActivelyReviving && hasLoS && target && !this.reloading) {
       if (this.reactTimer > 0) {
         this.reactTimer -= dt;
-        // Sniper telegraphs shot with red laser sight while locking on
         if (this.botClass === 'sniper' && this.reactTimer < 0.55) {
           showLaser = true;
         }
@@ -1777,9 +2355,8 @@ export class Bot {
           } else {
             this.fireTimer = this.cfg.fireInt;
           }
-          // Reset sniper lock pause for next shot so laser telegraph repeats cleanly
           if (this.botClass === 'sniper') {
-            this.reactTimer = Math.max(0.42, this.cfg.react * 0.72);
+            this.reactTimer = Math.max(this.difficulty === 'extreme' ? 0.25 : 0.42, this.cfg.react * 0.72);
           }
           this.visual.muzzleFlash.visible = true;
           this.flashTimer = 0.05;
@@ -1799,12 +2376,25 @@ export class Bot {
 
     this._updateLaserTelegraph(showLaser, target);
 
-    this.mesh.position.set(this.pos.x, this.groundY || 0, this.pos.z);
+    this.mesh.position.set(this.pos.x, (this.groundY || 0) + (this.jumpOffsetY || 0), this.pos.z);
     this.mesh.rotation.y = this.yaw;
     const spd = Math.hypot(this.vel.x, this.vel.z);
     const moveAmp = Math.min(1.0, spd / 3.8);
-    if (moveAmp > 0.04) this.stride += dt * (0.65 + spd * 0.28);
-    _applySoldierWalkRifle(this.visual.joints, this.stride, moveAmp);
+    if (moveAmp > 0.04 || isActivelyReviving || this.isSliding || this.isJumping) {
+      this.stride += dt * (isActivelyReviving ? 1.2 : (0.65 + spd * 0.28));
+    }
+
+    if (isActivelyReviving) {
+      _applySoldierRevivePose(this.visual.joints, this.stride);
+    } else if (isActivelyDragging) {
+      _applySoldierDragPose(this.visual.joints, this.stride);
+    } else if (this.isSliding) {
+      _applySoldierSlidePose(this.visual.joints, this.stride);
+    } else if (this.isJumping) {
+      _applySoldierJumpPose(this.visual.joints, this.jumpVelY, this.stride);
+    } else {
+      _applySoldierWalkRifle(this.visual.joints, this.stride, moveAmp);
+    }
   }
 
   dispose() {

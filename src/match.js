@@ -59,7 +59,7 @@ export class MatchManager {
 
   startMatch({ mode = 'ffa', difficulty = 'normal', botCount = 6, mapId = null } = {}) {
     this.mode = (mode === 'tdm' || mode === 'waves' || mode === 'admin') ? mode : 'ffa';
-    this.difficulty = (difficulty === 'easy' || difficulty === 'hard') ? difficulty : 'normal';
+    this.difficulty = (difficulty === 'easy' || difficulty === 'hard' || difficulty === 'extreme') ? difficulty : 'normal';
     const isAdmin = this.mode === 'admin';
     this.botCount = isAdmin ? 0 : Math.max(0, Math.min(8, Math.floor(Number(botCount) || 6)));
 
@@ -343,25 +343,39 @@ export class MatchManager {
 
     if (this.mode === 'tdm') {
       this.timeLeft -= dt;
-      let blueAlive = (this.game.player && this.game.player.alive) ? 1 : 0;
-      let redAlive = 0;
+      let blueStanding = (this.game.player && this.game.player.alive && !this.game.player.downed) ? 1 : 0;
+      let redStanding = 0;
       const bList = Array.isArray(this.game.bots) ? this.game.bots : [];
       for (let i = 0; i < bList.length; i++) {
-        if (!bList[i] || !bList[i].alive) continue;
-        if (bList[i].team === 'ally') blueAlive++;
-        else redAlive++;
+        const b = bList[i];
+        if (!b || !b.alive || b.downed) continue;
+        if (b.team === 'ally') blueStanding++;
+        else redStanding++;
       }
-      if (redAlive === 0) {
+      if (redStanding === 0) {
+        for (let i = 0; i < bList.length; i++) {
+          if (bList[i] && bList[i].alive && bList[i].downed && bList[i].team !== 'ally' && bList[i]._finalizeDeath) {
+            bList[i]._finalizeDeath(null, false, false);
+          }
+        }
         this.finishRound(true, 'elim');
         return;
       }
-      if (blueAlive === 0) {
+      if (blueStanding === 0) {
+        for (let i = 0; i < bList.length; i++) {
+          if (bList[i] && bList[i].alive && bList[i].downed && bList[i].team === 'ally' && bList[i]._finalizeDeath) {
+            bList[i]._finalizeDeath(null, false, false);
+          }
+        }
+        if (this.game.player && this.game.player.alive && this.game.player.downed && this.game.player._finalizePlayerDeath) {
+          this.game.player._finalizePlayerDeath('HOSTIL', 'VX-47', false, false);
+        }
         this.finishRound(false, 'elim');
         return;
       }
       if (this.timeLeft <= 0) {
         this.timeLeft = 0;
-        this.finishRound(blueAlive >= redAlive, 'time');
+        this.finishRound(blueStanding >= redStanding, 'time');
         return;
       }
     } else if (this.mode !== 'waves' && this.mode !== 'admin') {

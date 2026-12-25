@@ -47,6 +47,12 @@ export class HUDManager {
     this.adminBtnEl = vfEl('btn-hud-admin');
     this.adminPanelEl = vfEl('admin-panel');
     this.smokeVeilEl = vfEl('smoke-screen-veil');
+    this.downedBannerEl = vfEl('downed-banner');
+    this.downedFillEl = vfEl('downed-fill');
+    this.downedTimerEl = vfEl('downed-timer');
+    this.reviveBarEl = vfEl('revive-bar');
+    this.reviveFillEl = vfEl('revive-fill');
+    this.touchReviveBtn = vfEl('btn-touch-revive');
 
     this.showFps = true;
     this._radarTimer = 0;
@@ -70,6 +76,9 @@ export class HUDManager {
     if (!vis && this.smokeVeilEl) this.smokeVeilEl.hidden = true;
     if (!vis && this.adminPanelEl) this.adminPanelEl.hidden = true;
     if (!vis && this.adminBtnEl) this.adminBtnEl.hidden = true;
+    if (!vis && this.downedBannerEl) this.downedBannerEl.hidden = true;
+    if (!vis && this.reviveBarEl) this.reviveBarEl.hidden = true;
+    if (!vis && this.touchReviveBtn) this.touchReviveBtn.hidden = true;
     if (!vis) {
       const sb = vfEl('spectator-bar'); if (sb) sb.hidden = true;
       const rb = vfEl('round-banner'); if (rb) rb.hidden = true;
@@ -342,6 +351,47 @@ export class HUDManager {
         const hideSmoke = !this.game.grenades.isPointInSmoke(cp.x, cp.y, cp.z);
         if (hc.hideSmoke !== hideSmoke) { hc.hideSmoke = hideSmoke; this.smokeVeilEl.hidden = hideSmoke; }
       }
+      if (this.downedBannerEl) {
+        const showDowned = Boolean(player.alive && player.downed);
+        if (hc.hideDowned !== !showDowned) {
+          hc.hideDowned = !showDowned;
+          this.downedBannerEl.hidden = !showDowned;
+        }
+        if (showDowned) {
+          const bt = Math.max(0, Number(player.bleedoutTimer) || 0);
+          const dRatio = Math.round(vfClamp(bt / 8.0, 0, 1) * 100) / 100;
+          if (this.downedFillEl && hc.dRatio !== dRatio) {
+            hc.dRatio = dRatio;
+            this.downedFillEl.style.transform = `scaleX(${dRatio})`;
+          }
+          const dTxt = `${bt.toFixed(1)}s`;
+          if (this.downedTimerEl && hc.dTxt !== dTxt) {
+            hc.dTxt = dTxt;
+            this.downedTimerEl.textContent = dTxt;
+          }
+        }
+      }
+      if (this.touchReviveBtn) {
+        const hideRevBtn = !(player.alive && !player.downed && player.nearbyDownedAlly);
+        if (hc.hideRevBtn !== hideRevBtn) {
+          hc.hideRevBtn = hideRevBtn;
+          this.touchReviveBtn.hidden = hideRevBtn;
+        }
+      }
+      if (this.reviveBarEl) {
+        const showRevBar = Boolean(player.alive && player.isReviving && player.reviveTarget);
+        if (hc.hideRevBar !== !showRevBar) {
+          hc.hideRevBar = !showRevBar;
+          this.reviveBarEl.hidden = !showRevBar;
+        }
+        if (showRevBar && this.reviveFillEl) {
+          const rRatio = Math.round(vfClamp(player.reviveTarget.reviveProgress || 0, 0, 1) * 100) / 100;
+          if (hc.rRatio !== rRatio) {
+            hc.rRatio = rRatio;
+            this.reviveFillEl.style.transform = `scaleX(${rRatio})`;
+          }
+        }
+      }
     }
 
     if (weapons) {
@@ -442,10 +492,10 @@ export class HUDManager {
         if (isAdmin) {
           mTxt = 'ADMIN';
         } else if (match.mode === 'tdm') {
-          let bAlive = (player && player.alive) ? 1 : 0, rAlive = 0;
+          let bAlive = (player && player.alive && !player.downed) ? 1 : 0, rAlive = 0;
           const bList = Array.isArray(this.game.bots) ? this.game.bots : [];
           for (let i = 0; i < bList.length; i++) {
-            if (!bList[i] || !bList[i].alive) continue;
+            if (!bList[i] || !bList[i].alive || bList[i].downed) continue;
             if (bList[i].team === 'ally') bAlive++;
             else rAlive++;
           }
