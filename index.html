@@ -127,9 +127,9 @@
       <span id="menu-skin-chip" class="skin-equipped-chip">SKIN: Estándar Militar</span>
     </div>
 
-    <div class="menu-eyebrow">V6.1 · DE_POLVO · ULTRA OPTIMIZADO · MÓVIL</div>
+    <div class="menu-eyebrow">V6.2 · 4 MAPAS · ULTRA OPTIMIZADO · MÓVIL</div>
     <h1 class="game-title">VANGUARD FIELD</h1>
-    <p class="menu-subtitle">Nuevo mapa de_polvo, miras claras, rondas 5v5 y modo Admin</p>
+    <p class="menu-subtitle">4 mapas aleatorios (25% c/u): Polvo, Polar, Refinería y Templo</p>
 
     <div class="menu-hero-actions">
       <button id="btn-play-solo" type="button" class="btn btn-primary btn-play-hero">
@@ -563,10 +563,19 @@
 
 <aside id="admin-panel" hidden aria-label="Panel de Administrador">
   <div class="admin-head">
-    <span>PANEL ADMIN · V6.1</span>
+    <span>PANEL ADMIN · V6.2</span>
     <button id="btn-close-admin" type="button" class="admin-close-btn" aria-label="Cerrar panel"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
   </div>
   <div class="admin-body">
+    <div class="admin-sec">
+      <div class="admin-sec-title">MAPAS (4 · 25% ALEATORIO)</div>
+      <div class="admin-grid">
+        <button type="button" class="admin-chip" data-amap="de_polvo">Polvo</button>
+        <button type="button" class="admin-chip" data-amap="de_helado">Polar</button>
+        <button type="button" class="admin-chip" data-amap="de_fabrica">Refinería</button>
+        <button type="button" class="admin-chip" data-amap="de_templo">Templo</button>
+      </div>
+    </div>
     <div class="admin-sec">
       <div class="admin-sec-title">ARMAS (9)</div>
       <div id="admin-weapons-grid" class="admin-grid"></div>

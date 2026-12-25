@@ -753,6 +753,39 @@ export class SquadDirector {
   }
 
   _pickPlaybookPlan(teamKey, playbook, idx, total) {
+    const mapRef = this.game.map || this.game.arena;
+    if (mapRef && mapRef.name !== 'de_polvo' && mapRef.navGraph) {
+      const ng = mapRef.navGraph;
+      const laneA = ng.getLaneNodes('A');
+      const laneB = ng.getLaneNodes('B');
+      const laneM = ng.getLaneNodes('MID');
+      const pick = (arr, k) => (arr && arr.length ? arr[k % arr.length] : 0);
+      if (playbook === 'PUSH_A' || playbook === 'SPLIT_A') {
+        const list = [
+          { role: 'entry',   lane: 'A',   node: pick(laneA, 2) },
+          { role: 'flank',   lane: 'MID', node: pick(laneM, 1) },
+          { role: 'support', lane: 'A',   node: pick(laneA, 1) },
+          { role: 'hold',    lane: 'B',   node: pick(laneB, 2) }
+        ];
+        return list[idx % list.length];
+      }
+      if (playbook === 'PUSH_B' || playbook === 'SPLIT_B') {
+        const list = [
+          { role: 'entry',   lane: 'B',   node: pick(laneB, 2) },
+          { role: 'flank',   lane: 'MID', node: pick(laneM, 1) },
+          { role: 'support', lane: 'B',   node: pick(laneB, 1) },
+          { role: 'hold',    lane: 'A',   node: pick(laneA, 2) }
+        ];
+        return list[idx % list.length];
+      }
+      const list = [
+        { role: 'entry',   lane: 'MID', node: pick(laneM, 1) },
+        { role: 'entry',   lane: 'A',   node: pick(laneA, 2) },
+        { role: 'flank',   lane: 'B',   node: pick(laneB, 2) },
+        { role: 'support', lane: 'MID', node: pick(laneM, 0) }
+      ];
+      return list[idx % list.length];
+    }
     // Verified node IDs on de_polvo navGraph (41 nodes):
     // A: 7(site_a_center), 10(site_a_long), 11(long_a_mid), 16(short_a_arch), 17(catwalk_deck)
     // MID: 20(mid_doors_s), 21(lower_mid), 22(mid_west), 23(top_mid), 35(lower_b_tun)
@@ -836,6 +869,12 @@ export class SquadDirector {
     if (!ng || targetNodeId < 0) return -1;
     const target = ng.nodes[targetNodeId];
     if (!target) return -1;
+    const mapRef = this.game.map || this.game.arena;
+    if (mapRef && mapRef.name !== 'de_polvo') {
+      const lane = target.lane === 'MID' ? (target.z < 0 ? 'A' : 'B') : 'MID';
+      const nodes = ng.getLaneNodes(lane);
+      return (nodes && nodes.length) ? nodes[Math.floor(nodes.length * 0.5)] : targetNodeId;
+    }
     // Choose a flanking node in an adjacent lane near the contact node
     if (target.lane === 'A') return 16; // short_a_arch
     if (target.lane === 'B') return 35; // lower_b_tun

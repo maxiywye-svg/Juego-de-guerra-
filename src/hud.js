@@ -495,7 +495,10 @@ export class HUDManager {
     c.height = S;
     const bctx = c.getContext('2d');
     const rPrims = (mapRef && mapRef.radarPrims) || [];
-    bctx.fillStyle = 'rgba(182, 152, 108, 0.44)';
+    const theme = mapRef && mapRef.theme;
+    bctx.fillStyle = theme === 'arctic' ? 'rgba(170, 210, 238, 0.48)'
+      : (theme === 'dusk' ? 'rgba(130, 148, 178, 0.50)'
+      : (theme === 'jungle' ? 'rgba(132, 176, 128, 0.48)' : 'rgba(182, 152, 108, 0.44)'));
     for (let i = 0; i < rPrims.length; i++) {
       const rp = rPrims[i];
       bctx.fillRect(
@@ -505,12 +508,15 @@ export class HUDManager {
         rp.d * scale
       );
     }
-    bctx.font = 'bold 9px monospace';
+    const markers = (mapRef && mapRef.radarMarkers) || { A: [46, -46], B: [-48, -46] };
+    const mA = markers.A || [46, -46];
+    const mB = markers.B || [-48, -46];
+    bctx.font = 'bold 10px monospace';
     bctx.textAlign = 'center';
     bctx.textBaseline = 'middle';
     bctx.fillStyle = '#f2bc4f';
-    bctx.fillText('A', half + 46 * scale, half - 46 * scale);
-    bctx.fillText('B', half - 48 * scale, half - 46 * scale);
+    bctx.fillText('A', half + mA[0] * scale, half + mA[1] * scale);
+    bctx.fillText('B', half + mB[0] * scale, half + mB[1] * scale);
     this._radarBase = c;
     this._radarBaseMap = mapRef;
     return c;

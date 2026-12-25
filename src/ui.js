@@ -1379,6 +1379,25 @@ export class SettingsAndMenuUI {
       });
     });
 
+    document.querySelectorAll('#admin-panel [data-amap]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const mid = b.dataset.amap;
+        if (typeof this.game.loadMap === 'function') {
+          const m = this.game.loadMap(mid);
+          if (this.game.player && m && m.playerStartSpawn) {
+            this.game.player.spawnAt(m.playerStartSpawn, m.playerStartSpawn.yaw || 0);
+            this.game.player.syncCamera();
+          }
+          if (this.game.hud && this.game.hud.showToast) {
+            this.game.hud.showToast(`MAPA: ${m.name.toUpperCase()} · ${m.title.toUpperCase()}`, false, 2.0);
+          }
+          document.querySelectorAll('#admin-panel [data-amap]').forEach((x) => {
+            x.classList.toggle('is-active', x.dataset.amap === mid);
+          });
+        }
+      });
+    });
+
     this._syncAdminToggles();
   }
 
@@ -1387,7 +1406,8 @@ export class SettingsAndMenuUI {
     const title = vfEl('gameover-title');
     if (title) title.textContent = won ? 'VICTORIA TÁCTICA' : 'OPERACIÓN FALLIDA';
     const sub = vfEl('gameover-subtitle');
-    if (sub) sub.textContent = won ? 'Victoria en de_polvo.' : 'El equipo enemigo ganó la serie.';
+    const mName = (this.game.map && this.game.map.name) || 'de_polvo';
+    if (sub) sub.textContent = won ? `Victoria en ${mName}.` : 'El equipo enemigo ganó la serie.';
     const set = (id, v) => { const el = vfEl(id); if (el) el.textContent = String(v); };
     set('go-kills', kills);
     set('go-deaths', deaths);

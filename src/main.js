@@ -3,7 +3,7 @@ import { VF_APP_VERSION, isTouchDevice } from './config.js';
 import { createThrowableModel } from './props_throwables.js';
 import { SoundEngine } from './audio.js';
 import { GraphicsManager } from './graphics.js';
-import { createMilitaryMap } from './map.js';
+import { createMilitaryMap, MAP_POOL, MAP_CATALOG } from './map.js';
 import { VFXManager } from './vfx.js';
 import { WEAPON_SPECS, WeaponSystem } from './weapons.js';
 import { SquadDirector, Bot } from './bots.js';
@@ -470,6 +470,43 @@ const Game = {
     return false;
   },
 
+  currentMapId: 'de_polvo',
+
+  pickRandomMapId() {
+    return MAP_POOL[Math.floor(Math.random() * MAP_POOL.length)];
+  },
+
+  loadMap(mapId) {
+    const safeId = MAP_POOL.includes(mapId) ? mapId : 'de_polvo';
+    if (this.map && this.map.name === safeId) {
+      if (this.gfx && this.gfx.applyMapTheme) this.gfx.applyMapTheme(this.map.theme || 'desert');
+      return this.map;
+    }
+    if (this.clearBots) this.clearBots();
+    if (this.clearDynamicProps) this.clearDynamicProps();
+    if (this.map && typeof this.map.dispose === 'function') {
+      this.map.dispose();
+    }
+    const nextMap = createMilitaryMap(scene, world, renderer, staticPhysMat, isTouchDevice, safeId);
+    this.map = nextMap;
+    this.arena = nextMap;
+    this.currentMapId = safeId;
+    if (this.gfx && this.gfx.applyMapTheme) {
+      this.gfx.applyMapTheme(nextMap.theme || 'desert');
+    }
+    if (typeof nextMap.setLowMode === 'function' && this.gfx) {
+      nextMap.setLowMode(this.gfx.quality === 'low');
+    }
+    if (this.hud) {
+      this.hud._radarBase = null;
+      this.hud._radarBaseMap = null;
+    }
+    if (renderer.shadowMap && renderer.shadowMap.enabled) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+    return nextMap;
+  },
+
   firePlayerWeapon(spec, adsAlpha) {
     if (this.squadDirector && this.player && this.player.body) {
       this.squadDirector.notifyGunfire('ally', this.player.body.position, true);
@@ -588,8 +625,10 @@ const Game = {
 // Complete circular references
 armoryScene.environment = scene.environment;
 Game.hud.game = Game;
-Game.map = createMilitaryMap(scene, world, renderer, staticPhysMat, isTouchDevice);
+Game.map = createMilitaryMap(scene, world, renderer, staticPhysMat, isTouchDevice, 'de_polvo');
 Game.arena = Game.map;
+Game.currentMapId = Game.map.name;
+if (Game.gfx && Game.gfx.applyMapTheme) Game.gfx.applyMapTheme(Game.map.theme || 'desert');
 Game.armory = new ArmoryManager(Game);
 Game.grenades = new GrenadeSystem(Game);
 Game.squadDirector = new SquadDirector(Game);
@@ -626,6 +665,18 @@ if (window.visualViewport) {
 // Lightweight verification hooks
 window.__VF_GAME__ = {
   get version() { return VF_APP_VERSION; },
+  get mapId() { return Game.map ? Game.map.name : 'de_polvo'; },
+  get mapPool() { return MAP_POOL.slice(); },
+  get mapCatalog() { return MAP_CATALOG; },
+  pickRandomMapId() { return Game.pickRandomMapId(); },
+  loadMap(id) {
+    const m = Game.loadMap(id);
+    if (Game.player && m && m.playerStartSpawn) {
+      Game.player.spawnAt(m.playerStartSpawn, m.playerStartSpawn.yaw || 0);
+      Game.player.syncCamera();
+    }
+    return m ? m.name : null;
+  },
   get drawCalls() { return renderer.info.render.calls; },
   get triangles() { return renderer.info.render.triangles; },
   get weaponId() { return Game.weapons.spec.id; },

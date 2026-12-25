@@ -57,11 +57,16 @@ export class MatchManager {
     }
   }
 
-  startMatch({ mode = 'ffa', difficulty = 'normal', botCount = 6 } = {}) {
+  startMatch({ mode = 'ffa', difficulty = 'normal', botCount = 6, mapId = null } = {}) {
     this.mode = (mode === 'tdm' || mode === 'waves' || mode === 'admin') ? mode : 'ffa';
     this.difficulty = (difficulty === 'easy' || difficulty === 'hard') ? difficulty : 'normal';
     const isAdmin = this.mode === 'admin';
     this.botCount = isAdmin ? 0 : Math.max(0, Math.min(8, Math.floor(Number(botCount) || 6)));
+
+    if (typeof this.game.loadMap === 'function') {
+      const chosenMap = mapId || (typeof this.game.pickRandomMapId === 'function' ? this.game.pickRandomMapId() : 'de_polvo');
+      this.game.loadMap(chosenMap);
+    }
 
     if (!isAdmin && this.game.adminState) {
       this.game.adminState.godMode = false;
@@ -183,6 +188,10 @@ export class MatchManager {
       this.game.hud.setVisible(true);
       this.game.hud.hideDeathOverlay();
       this.game.hud.setCountdown(3);
+      const m = this.game.map;
+      if (m && m.name) {
+        this.game.hud.showToast(`MAPA: ${m.name.toUpperCase()} · ${(m.title || '').toUpperCase()}`, false, 2.8);
+      }
     }
   }
 

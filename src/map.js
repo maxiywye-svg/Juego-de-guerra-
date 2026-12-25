@@ -1,20 +1,32 @@
 import * as THREE from 'three';
 import { DE_POLVO_MATS, DE_POLVO_CALLOUTS, DE_POLVO_PRIMS } from './de_polvo_data.js';
+import { MAPS_PACK_DATA } from './maps_pack_data.js';
 import { createWoodCrateModel, createMedkitPickupModel, createAmmoBoxPickupModel } from './props_throwables.js';
 
+export const MAP_POOL = ['de_polvo', 'de_helado', 'de_fabrica', 'de_templo'];
+export const MAP_CATALOG = {
+  de_polvo:   { id: 'de_polvo',   title: 'Polvo',     shortLabel: 'Polvo',     subtitle: 'Ciudad Desértica Táctica',   theme: 'desert' },
+  de_helado:  { id: 'de_helado',  title: 'Estación Polar', shortLabel: 'Polar', subtitle: 'Estación Polar Ártica',      theme: 'arctic' },
+  de_fabrica: { id: 'de_fabrica', title: 'Refinería', shortLabel: 'Refinería', subtitle: 'Refinería Nocturna y Trenes', theme: 'dusk' },
+  de_templo:  { id: 'de_templo',  title: 'Templo',    shortLabel: 'Templo',    subtitle: 'Ruinas Selváticas Mayas',    theme: 'jungle' }
+};
+
+let _sharedMatMap = null;
+
 // ============================================================================
-// MAPA MILITAR DIURNO CON TEXTURAS NANO BANANA + SET-DRESSING INSTANCIADO
+// BUILDER MULTI-MAPA (de_polvo, de_helado, de_fabrica, de_templo)
+// Merge por material + cache de texturas compartidas + dispose() GPU seguro
 // ============================================================================
-export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
-  // =========================================================================
-  // MAPA TACTICO DE_POLVO (CS:GO Desert Style, 10 zonas, merge por material)
-  // Optimizado para movil: ~23 draw calls totales + spatial hash grid 8m
-  // =========================================================================
+export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, mapId = 'de_polvo') {
+  const safeId = MAP_POOL.includes(mapId) ? mapId : 'de_polvo';
+  const packData = safeId === 'de_polvo' ? null : MAPS_PACK_DATA[safeId];
+  const mapMeta = MAP_CATALOG[safeId];
   const mapGroup = new THREE.Group();
-  mapGroup.name = 'de_polvo';
+  mapGroup.name = safeId;
   scene.add(mapGroup);
 
   const wallMeshes = [];
+  const mergedGeos = [];
   const solidBoxes = [];
   const walkableFloors = [];
   const ramps = [];
@@ -308,9 +320,71 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
         ctx.fillStyle = i % 2 === 0 ? 'rgba(180,150,110,0.16)' : 'rgba(40,30,20,0.08)';
         ctx.fillRect(rnd() * S, rnd() * S, 4, 2);
       }
+    } else if (type === 'panel') {
+      ctx.strokeStyle = accentHex;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(6, 6, S - 12, S - 12);
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(S * 0.5, 0); ctx.lineTo(S * 0.5, S);
+      ctx.moveTo(0, S * 0.5); ctx.lineTo(S, S * 0.5);
+      ctx.stroke();
+      ctx.fillStyle = accentHex;
+      for (const rx of [24, S - 28]) {
+        for (const ry of [24, S - 28]) ctx.fillRect(rx, ry, 8, 8);
+      }
+    } else if (type === 'corrugated') {
+      ctx.fillStyle = accentHex;
+      for (let x = 0; x < S; x += 20) ctx.fillRect(x, 0, 8, S);
+    } else if (type === 'moss_blocks') {
+      const rowH = 64, colW = 128;
+      for (let y = 0; y < S; y += rowH) {
+        const off = ((y / rowH) % 2) * 64;
+        for (let x = -64; x < S + 64; x += colW) {
+          ctx.fillStyle = _shadeHex(bRgb, Math.round((rnd() - 0.5) * 22));
+          ctx.fillRect(x + off, y, colW, rowH);
+        }
+      }
+      ctx.strokeStyle = accentHex;
+      ctx.lineWidth = 5;
+      for (let y = 0; y < S; y += rowH) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(S, y); ctx.stroke();
+        const off = ((y / rowH) % 2) * 64;
+        for (let x = off; x < S; x += colW) {
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + rowH); ctx.stroke();
+        }
+      }
+      ctx.fillStyle = 'rgba(46, 102, 42, 0.34)';
+      for (let i = 0; i < 48; i++) {
+        ctx.fillRect(rnd() * (S - 20), rnd() * (S - 12), 18 + rnd() * 14, 10 + rnd() * 8);
+      }
+    } else if (type === 'sign_a' || type === 'sign_b') {
+      ctx.fillStyle = '#e2d9c5';
+      ctx.fillRect(0, 0, S, S);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 12;
+      ctx.strokeRect(10, 10, S - 20, S - 20);
+      ctx.fillStyle = '#dc2626';
+      ctx.font = 'bold 90px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(type === 'sign_a' ? 'A >' : '< B', 128, 132);
+    } else if (type === 'hazard') {
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(0, 0, S, S);
+      ctx.fillStyle = '#181b20';
+      for (let x = -S; x < S * 2; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + 32, 0);
+        ctx.lineTo(x - S + 32, S);
+        ctx.lineTo(x - S, S);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
 
-    if (type !== 'site_a' && type !== 'site_b' && type !== 'asphalt' && type !== 'sand') {
+    if (type !== 'site_a' && type !== 'site_b' && type !== 'sign_a' && type !== 'sign_b' && type !== 'hazard' && type !== 'asphalt' && type !== 'sand') {
       for (let i = 0; i < 520; i++) {
         const x = rnd() * S, y = rnd() * S;
         ctx.fillStyle = (i % 2 === 0) ? 'rgba(0,0,0,0.055)' : 'rgba(255,248,228,0.045)';
@@ -326,33 +400,58 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
     return tex;
   }
 
-  const matMap = {
-    sandstone:      new THREE.MeshLambertMaterial({ map: makeProceduralTexture('blocks',  '#d8be92', '#b09162') }),
-    sandstone_dark: new THREE.MeshLambertMaterial({ map: makeProceduralTexture('blocks',  '#a88c63', '#7f6541') }),
-    plaster_warm:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('plaster', '#e2caa3', '#c4aa82') }),
-    plaster_cream:  new THREE.MeshLambertMaterial({ map: makeProceduralTexture('plaster', '#ede0c7', '#cfc0a3') }),
-    terracotta:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('brick',   '#b86140', '#874026') }),
-    brick_desert:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('brick',   '#b07a5a', '#85563b') }),
-    concrete:       new THREE.MeshLambertMaterial({ map: makeProceduralTexture('blocks',  '#9e9c95', '#787771') }),
-    concrete_dark:  new THREE.MeshLambertMaterial({ map: makeProceduralTexture('plaster', '#6d6d69', '#4f4f4c') }),
-    asphalt:        new THREE.MeshLambertMaterial({ map: makeProceduralTexture('asphalt', '#47494f', '#32343a') }),
-    sand_ground:    new THREE.MeshLambertMaterial({ map: makeProceduralTexture('sand',    '#cfb483', '#b39562') }),
-    wood_crate:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('crate',   '#ab804e', '#6f4c27') }),
-    wood_dark:      new THREE.MeshLambertMaterial({ map: makeProceduralTexture('wood',    '#614229', '#412b19') }),
-    wood_door:      new THREE.MeshLambertMaterial({ map: makeProceduralTexture('door',    '#7a5230', '#4f321a') }),
-    metal_dark:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('metal',   '#393d42', '#23262a') }),
-    metal_blue:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('metal',   '#2f5d8c', '#1d3e5f') }),
-    metal_red:      new THREE.MeshLambertMaterial({ map: makeProceduralTexture('metal',   '#b02e29', '#7a1b18') }),
-    metal_rust:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('metal',   '#82462c', '#582c1a') }),
-    glass_tint:     new THREE.MeshLambertMaterial({ color: 0x35586b, transparent: true, opacity: 0.72 }),
-    fabric_awning:  new THREE.MeshLambertMaterial({ map: makeProceduralTexture('awning',  '#c95338', '#f0e6d2') }),
-    rug_desert:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('rug',     '#9c2e28', '#d4a34a') }),
-    trim_gold:      new THREE.MeshLambertMaterial({ map: makeProceduralTexture('metal',   '#c99d4a', '#8f6c2c') }),
-    site_a_decal:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('site_a',  '#ccb58b', '#c42b23') }),
-    site_b_decal:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('site_b',  '#ccb58b', '#c42b23') }),
-    emissive_lamp:  new THREE.MeshBasicMaterial({ color: 0xffe4a3 }),
-    foliage:        new THREE.MeshLambertMaterial({ map: makeProceduralTexture('foliage', '#4b7c38', '#2d4f20') })
-  };
+  if (!_sharedMatMap) {
+    _sharedMatMap = {
+      sandstone:      new THREE.MeshLambertMaterial({ map: makeProceduralTexture('blocks',  '#d8be92', '#b09162') }),
+      sandstone_dark: new THREE.MeshLambertMaterial({ map: makeProceduralTexture('blocks',  '#a88c63', '#7f6541') }),
+      plaster_warm:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('plaster', '#e2caa3', '#c4aa82') }),
+      plaster_cream:  new THREE.MeshLambertMaterial({ map: makeProceduralTexture('plaster', '#ede0c7', '#cfc0a3') }),
+      terracotta:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('brick',   '#b86140', '#874026') }),
+      brick_desert:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('brick',   '#b07a5a', '#85563b') }),
+      concrete:       new THREE.MeshLambertMaterial({ map: makeProceduralTexture('blocks',  '#9e9c95', '#787771') }),
+      concrete_dark:  new THREE.MeshLambertMaterial({ map: makeProceduralTexture('plaster', '#6d6d69', '#4f4f4c') }),
+      asphalt:        new THREE.MeshLambertMaterial({ map: makeProceduralTexture('asphalt', '#47494f', '#32343a') }),
+      sand_ground:    new THREE.MeshLambertMaterial({ map: makeProceduralTexture('sand',    '#cfb483', '#b39562') }),
+      wood_crate:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('crate',   '#ab804e', '#6f4c27') }),
+      wood_dark:      new THREE.MeshLambertMaterial({ map: makeProceduralTexture('wood',    '#614229', '#412b19') }),
+      wood_door:      new THREE.MeshLambertMaterial({ map: makeProceduralTexture('door',    '#7a5230', '#4f321a') }),
+      wood_plank:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('wood',    '#8a613b', '#634325') }),
+      metal_dark:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('metal',   '#393d42', '#23262a') }),
+      metal_blue:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('metal',   '#2f5d8c', '#1d3e5f') }),
+      metal_red:      new THREE.MeshLambertMaterial({ map: makeProceduralTexture('metal',   '#b02e29', '#7a1b18') }),
+      metal_rust:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('metal',   '#82462c', '#582c1a') }),
+      metal_yellow:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('panel',   '#e5b824', '#b88d12') }),
+      steel_blue:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('panel',   '#35608f', '#224266') }),
+      steel_dark:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('metal',   '#333a44', '#21262d') }),
+      red_brick:      new THREE.MeshLambertMaterial({ map: makeProceduralTexture('brick',   '#944333', '#6b2c20') }),
+      corrugated_iron:new THREE.MeshLambertMaterial({ map: makeProceduralTexture('corrugated', '#757d85', '#555c63') }),
+      snow:           new THREE.MeshLambertMaterial({ map: makeProceduralTexture('plaster', '#e8f0f8', '#cbd8e6') }),
+      ice_glow:       new THREE.MeshLambertMaterial({ color: 0x7ad6f5, transparent: true, opacity: 0.84 }),
+      arctic_panel:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('panel',   '#c8d6e5', '#8b9eb3') }),
+      moss_stone:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('moss_blocks', '#6b7a59', '#49543c') }),
+      temple_stone:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('blocks',  '#9e9178', '#786d57') }),
+      temple_dark:    new THREE.MeshLambertMaterial({ map: makeProceduralTexture('blocks',  '#5e574a', '#423d33') }),
+      jungle_grass:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('plaster', '#3b6633', '#274721') }),
+      water_turquoise:new THREE.MeshLambertMaterial({ color: 0x24ada8, transparent: true, opacity: 0.80 }),
+      foliage_pine:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('foliage', '#244d3d', '#163328') }),
+      fabric_tent:    new THREE.MeshLambertMaterial({ map: makeProceduralTexture('wood',    '#c2b08a', '#9e8d6b') }),
+      glass_tint:     new THREE.MeshLambertMaterial({ color: 0x35586b, transparent: true, opacity: 0.72 }),
+      fabric_awning:  new THREE.MeshLambertMaterial({ map: makeProceduralTexture('awning',  '#c95338', '#f0e6d2') }),
+      rug_desert:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('rug',     '#9c2e28', '#d4a34a') }),
+      trim_gold:      new THREE.MeshLambertMaterial({ map: makeProceduralTexture('metal',   '#c99d4a', '#8f6c2c') }),
+      site_a_decal:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('site_a',  '#ccb58b', '#c42b23') }),
+      site_b_decal:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('site_b',  '#ccb58b', '#c42b23') }),
+      sign_a:         new THREE.MeshLambertMaterial({ map: makeProceduralTexture('sign_a',  '#e2d9c5', '#334155') }),
+      sign_b:         new THREE.MeshLambertMaterial({ map: makeProceduralTexture('sign_b',  '#e2d9c5', '#334155') }),
+      hazard_stripe:  new THREE.MeshLambertMaterial({ map: makeProceduralTexture('hazard',  '#eab308', '#181b20') }),
+      emissive_lamp:  new THREE.MeshBasicMaterial({ color: 0xffe4a3 }),
+      emissive_warm:  new THREE.MeshBasicMaterial({ color: 0xffd675 }),
+      emissive_cyan:  new THREE.MeshBasicMaterial({ color: 0x47ebff }),
+      emissive_fire:  new THREE.MeshBasicMaterial({ color: 0xff701f }),
+      foliage:        new THREE.MeshLambertMaterial({ map: makeProceduralTexture('foliage', '#4b7c38', '#2d4f20') })
+    };
+  }
+  const matMap = _sharedMatMap;
 
   function createRampGeo(w, h, d) {
     const hw = w * 0.5, hh = h * 0.5, hd = d * 0.5;
@@ -425,9 +524,13 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
     }
   }
 
-  // Build primitives from compact DE_POLVO_PRIMS tuples
-  for (let i = 0; i < DE_POLVO_PRIMS.length; i++) {
-    const t = DE_POLVO_PRIMS[i];
+  // Build primitives from active map tuples (de_polvo or MAPS_PACK_DATA)
+  const activeMats = packData ? packData.mats : DE_POLVO_MATS;
+  const activePrims = packData ? packData.prims : DE_POLVO_PRIMS;
+  const activeCallouts = packData ? packData.callouts : DE_POLVO_CALLOUTS;
+
+  for (let i = 0; i < activePrims.length; i++) {
+    const t = activePrims[i];
     const typeIdx = t[0], matIdx = t[1];
     const px = t[2], py = t[3], pz = t[4];
     const sx = t[5], sy = t[6], sz = t[7];
@@ -441,11 +544,12 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
     const isRadar = (flags & 16) !== 0;
     const isGroundPlane = (flags & 32) !== 0;
 
-    const matName = DE_POLVO_MATS[matIdx] || 'sandstone';
+    const matName = activeMats[matIdx] || 'concrete';
     const isDecal = (matName === 'site_a_decal' || matName === 'site_b_decal');
-    const isFullUV = isDecal || matName === 'rug_desert' || matName === 'wood_crate';
-    const isLamp = (matName === 'emissive_lamp');
-    const isGlass = (matName === 'glass_tint');
+    const isSign = (matName === 'sign_a' || matName === 'sign_b');
+    const isFullUV = isDecal || isSign || matName === 'rug_desert' || matName === 'wood_crate' || matName === 'hazard_stripe';
+    const isLamp = (matName === 'emissive_lamp' || matName === 'emissive_warm' || matName === 'emissive_cyan' || matName === 'emissive_fire');
+    const isGlass = (matName === 'glass_tint' || matName === 'ice_glow' || matName === 'water_turquoise');
     const castSh = (!isPerim && !isGroundPlane && !isDecal && !isLamp && !isGlass);
 
     let g = null;
@@ -516,8 +620,6 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
 
     // Solid colliders (walls, crates, pillars, vehicles, elevated sides; skip ramps & flat ground planes)
     if (isCol && typeIdx !== 1 && !isGroundPlane) {
-      // Flat floor slabs below walls shouldn't block horizontally when player walks on them,
-      // but thick raised platforms (e.g. Site A wall face) still block via bodyBottom < maxY - stepHeight.
       solidBoxes.push({
         minX, maxX, minY, maxY, minZ, maxZ,
         isRamp: false,
@@ -534,10 +636,11 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.nrm, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
     geo.computeBoundingSphere();
-    const mat = matMap[b.matName] || matMap.sandstone;
+    mergedGeos.push(geo);
+    const mat = matMap[b.matName] || matMap.concrete;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = b.castSh;
-    mesh.receiveShadow = (b.matName !== 'emissive_lamp');
+    mesh.receiveShadow = !(b.matName.startsWith('emissive_'));
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
     mapGroup.add(mesh);
@@ -688,16 +791,23 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
     return pk;
   }
 
-  addPickup('medkit', -14, -54);
-  addPickup('ammo', 8, -52);
-  addPickup('medkit', 12, 58);
-  addPickup('ammo', -12, 58);
-  addPickup('medkit', -6, 2);
-  addPickup('ammo', 52, -40);
-  addPickup('medkit', -52, -40);
-  addPickup('ammo', 46, 18);
-  addPickup('medkit', 25.5, -10);
-  addPickup('medkit', -47, 12);
+  if (packData && Array.isArray(packData.pickups)) {
+    for (let i = 0; i < packData.pickups.length; i++) {
+      const pkDef = packData.pickups[i];
+      addPickup(pkDef[0], pkDef[1], pkDef[2]);
+    }
+  } else {
+    addPickup('medkit', -14, -54);
+    addPickup('ammo', 8, -52);
+    addPickup('medkit', 12, 58);
+    addPickup('ammo', -12, 58);
+    addPickup('medkit', -6, 2);
+    addPickup('ammo', 52, -40);
+    addPickup('medkit', -52, -40);
+    addPickup('ammo', 46, 18);
+    addPickup('medkit', 25.5, -10);
+    addPickup('medkit', -47, 12);
+  }
 
   // 4. Dynamic sandbox props (Modo Admin)
   function spawnDynamicCrate(x, y, z, scale = 1.0) {
@@ -758,76 +868,80 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
     dynamicProps.length = 0;
   }
 
-  // 5. Spawns y Waypoints de de_polvo
+  // 5. Spawns y Waypoints del mapa activo
   const mkSpawn = (x, z, yaw) => {
     const v = new THREE.Vector3(x, getGroundHeight(x, z, 5.5), z);
     v.yaw = yaw;
     return v;
   };
-  const allySpawns = [
-    mkSpawn(-5.5, -57.0, Math.PI),
-    mkSpawn(-2.8, -55.5, Math.PI),
-    mkSpawn(0.0,  -57.0, Math.PI),
-    mkSpawn(2.8,  -55.5, Math.PI),
-    mkSpawn(5.5,  -57.0, Math.PI)
-  ];
-  const enemySpawns = [
-    mkSpawn(-8.0, 64.2, 0),
-    mkSpawn(-4.0, 65.0, 0),
-    mkSpawn(0.0,  64.2, 0),
-    mkSpawn(4.0,  65.0, 0),
-    mkSpawn(8.0,  64.2, 0)
-  ];
-  const ffaSafeSpawns = [
-    mkSpawn(-5.5, -57.0, Math.PI),
-    mkSpawn(5.5,  -57.0, Math.PI),
-    mkSpawn(-8.0,  64.2, 0),
-    mkSpawn(8.0,   64.2, 0),
-    mkSpawn(50.0, -42.0, 0),
-    mkSpawn(-48.0,-42.0, 0),
-    mkSpawn(44.0,  19.0, 0),
-    mkSpawn(-47.0, 12.0, 0),
-    mkSpawn(22.0, -12.0, Math.PI),
-    mkSpawn(0.0,  -10.0, 0)
-  ];
-  const playerStartSpawn = mkSpawn(0.0, -56.0, Math.PI);
+  const allySpawns = packData
+    ? packData.allySpawns.map((s) => mkSpawn(s[0], s[1], s[2]))
+    : [
+      mkSpawn(-5.5, -57.0, Math.PI),
+      mkSpawn(-2.8, -55.5, Math.PI),
+      mkSpawn(0.0,  -57.0, Math.PI),
+      mkSpawn(2.8,  -55.5, Math.PI),
+      mkSpawn(5.5,  -57.0, Math.PI)
+    ];
+  const enemySpawns = packData
+    ? packData.enemySpawns.map((s) => mkSpawn(s[0], s[1], s[2]))
+    : [
+      mkSpawn(-8.0, 64.2, 0),
+      mkSpawn(-4.0, 65.0, 0),
+      mkSpawn(0.0,  64.2, 0),
+      mkSpawn(4.0,  65.0, 0),
+      mkSpawn(8.0,  64.2, 0)
+    ];
+  const ffaSafeSpawns = packData
+    ? packData.ffaSafeSpawns.map((s) => mkSpawn(s[0], s[1], s[2]))
+    : [
+      mkSpawn(-5.5, -57.0, Math.PI),
+      mkSpawn(5.5,  -57.0, Math.PI),
+      mkSpawn(-8.0,  64.2, 0),
+      mkSpawn(8.0,   64.2, 0),
+      mkSpawn(50.0, -42.0, 0),
+      mkSpawn(-48.0,-42.0, 0),
+      mkSpawn(44.0,  19.0, 0),
+      mkSpawn(-47.0, 12.0, 0),
+      mkSpawn(22.0, -12.0, Math.PI),
+      mkSpawn(0.0,  -10.0, 0)
+    ];
+  const playerStartSpawn = packData
+    ? mkSpawn(packData.playerStartSpawn[0], packData.playerStartSpawn[1], packData.playerStartSpawn[2])
+    : mkSpawn(0.0, -56.0, Math.PI);
 
-  const waypoints = [
-    // CT & T Spawns
-    new THREE.Vector3(0, 0, -56),
-    new THREE.Vector3(-14, 0, -52),
-    new THREE.Vector3(14, 0, -52),
-    new THREE.Vector3(0, 4, 58),
-    new THREE.Vector3(-16, 4, 54),
-    new THREE.Vector3(24, 4, 52),
-    // Mid / Suicide / Lower Mid
-    new THREE.Vector3(0, 2, 34),
-    new THREE.Vector3(0, 2, 16),
-    new THREE.Vector3(0, 1.5, -5),
-    new THREE.Vector3(0, 1.0, -21),
-    new THREE.Vector3(0, 0, -37),
-    // Long A route
-    new THREE.Vector3(37, 2, 36),
-    new THREE.Vector3(37, 1, 19),
-    new THREE.Vector3(50, 1.5, 6),
-    new THREE.Vector3(50, 3.0, -10),
-    new THREE.Vector3(50, 4.0, -28),
-    // Site A
-    new THREE.Vector3(46, 4, -44),
-    new THREE.Vector3(36, 4, -48),
-    new THREE.Vector3(56, 4, -54),
-    // Catwalk / Short A
-    new THREE.Vector3(21, 2.2, 6),
-    new THREE.Vector3(22, 4, -12),
-    new THREE.Vector3(27, 4, -28),
-    // B Tunnels & Site B
-    new THREE.Vector3(-45, 3, 34),
-    new THREE.Vector3(-47, 2, 12),
-    new THREE.Vector3(-47, 1.5, -10),
-    new THREE.Vector3(-48, 1, -38),
-    new THREE.Vector3(-34, 1, -44),
-    new THREE.Vector3(-54, 2.6, -58)
-  ];
+  const waypoints = packData
+    ? packData.navDefs.map((d) => new THREE.Vector3(d[0], getGroundHeight(d[0], d[1], 6.0), d[1]))
+    : [
+      new THREE.Vector3(0, 0, -56),
+      new THREE.Vector3(-14, 0, -52),
+      new THREE.Vector3(14, 0, -52),
+      new THREE.Vector3(0, 4, 58),
+      new THREE.Vector3(-16, 4, 54),
+      new THREE.Vector3(24, 4, 52),
+      new THREE.Vector3(0, 2, 34),
+      new THREE.Vector3(0, 2, 16),
+      new THREE.Vector3(0, 1.5, -5),
+      new THREE.Vector3(0, 1.0, -21),
+      new THREE.Vector3(0, 0, -37),
+      new THREE.Vector3(37, 2, 36),
+      new THREE.Vector3(37, 1, 19),
+      new THREE.Vector3(50, 1.5, 6),
+      new THREE.Vector3(50, 3.0, -10),
+      new THREE.Vector3(50, 4.0, -28),
+      new THREE.Vector3(46, 4, -44),
+      new THREE.Vector3(36, 4, -48),
+      new THREE.Vector3(56, 4, -54),
+      new THREE.Vector3(21, 2.2, 6),
+      new THREE.Vector3(22, 4, -12),
+      new THREE.Vector3(27, 4, -28),
+      new THREE.Vector3(-45, 3, 34),
+      new THREE.Vector3(-47, 2, 12),
+      new THREE.Vector3(-47, 1.5, -10),
+      new THREE.Vector3(-48, 1, -38),
+      new THREE.Vector3(-34, 1, -44),
+      new THREE.Vector3(-54, 2.6, -58)
+    ];
 
   function pickSpawn(team, mode, avoidList) {
     let pool = ffaSafeSpawns;
@@ -853,7 +967,7 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
     return best;
   }
 
-  // Polvo atmosferico dorado flotando al sol (1 solo draw call)
+  // Particulas atmosfericas por tema (1 solo draw call)
   const _dustCount = 75;
   const _dustPos = new Float32Array(_dustCount * 3);
   const _dustDrift = new Float32Array(_dustCount);
@@ -866,16 +980,16 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
   const _dustGeo = new THREE.BufferGeometry();
   const _dustAttr = new THREE.BufferAttribute(_dustPos, 3);
   _dustGeo.setAttribute('position', _dustAttr);
-  const _dustPoints = new THREE.Points(
-    _dustGeo,
-    new THREE.PointsMaterial({
-      color: 0xffe8b8,
-      size: 0.14,
-      transparent: true,
-      opacity: 0.34,
-      depthWrite: false
-    })
-  );
+  const _dustColor = mapMeta.theme === 'arctic' ? 0xf2f8ff
+    : (mapMeta.theme === 'dusk' ? 0xffb36b : (mapMeta.theme === 'jungle' ? 0xd9f59d : 0xffe8b8));
+  const _dustMat = new THREE.PointsMaterial({
+    color: _dustColor,
+    size: mapMeta.theme === 'arctic' ? 0.19 : 0.14,
+    transparent: true,
+    opacity: mapMeta.theme === 'arctic' ? 0.56 : 0.34,
+    depthWrite: false
+  });
+  const _dustPoints = new THREE.Points(_dustGeo, _dustMat);
   _dustPoints.frustumCulled = false;
   mapGroup.add(_dustPoints);
 
@@ -953,8 +1067,8 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
     }
   }
 
-  // 6. Grafo tactico de navegacion (41 nodos, 49 aristas verificadas, caminos O(1) Floyd-Warshall)
-  const _navDefs = [
+  // 6. Grafo tactico de navegacion (Floyd-Warshall O(1) para el mapa activo)
+  const _navDefs = packData ? packData.navDefs : [
     [0, -56, 'CT', 'ct_center'],       // 0
     [-9, -52, 'CT', 'ct_west'],        // 1
     [14, -52, 'CT', 'ct_east'],        // 2
@@ -1000,7 +1114,7 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
   const _navNodes = _navDefs.map((d, id) => ({
     id, x: d[0], y: getGroundHeight(d[0], d[1], 6.0), z: d[1], lane: d[2], zone: d[3], adj: []
   }));
-  const _navEdges = [
+  const _navEdges = packData ? packData.navEdges : [
     [0,1],[0,2],[0,4],[2,5],[3,4],[3,38],[4,20],
     [5,6],[6,7],[7,40],[8,10],[8,11],[40,9],[40,10],[9,16],
     [10,11],[11,12],[12,13],[13,14],[14,15],[15,26],
@@ -1073,21 +1187,41 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
     }
   };
 
+  function dispose() {
+    clearDynamicProps();
+    for (let i = 0; i < mergedGeos.length; i++) {
+      mergedGeos[i].dispose();
+    }
+    mergedGeos.length = 0;
+    _dustGeo.dispose();
+    _dustMat.dispose();
+    if (mapGroup.parent) mapGroup.parent.remove(mapGroup);
+    wallMeshes.length = 0;
+    pickups.length = 0;
+  }
+
   return {
-    name: 'de_polvo',
+    name: safeId,
+    title: mapMeta.title,
+    shortLabel: mapMeta.shortLabel,
+    subtitle: mapMeta.subtitle,
+    theme: mapMeta.theme,
+    radarMarkers: packData ? packData.radarMarkers : { A: [46, -46], B: [-48, -46], T: [0, 58], CT: [0, -56] },
     group: mapGroup,
     wallMeshes,
     solidBoxes,
     walkableFloors,
     ramps,
     radarPrims,
-    callouts: DE_POLVO_CALLOUTS,
+    callouts: activeCallouts,
     pickups,
     medkits: pickups.filter((p) => p.type === 'medkit'),
     navGraph,
-    bounds: 66.5,
-    minX: -66.5, maxX: 66.5,
-    minZ: -66.5, maxZ: 67.8,
+    bounds: packData ? packData.bounds : 66.5,
+    minX: packData ? packData.minX : -66.5,
+    maxX: packData ? packData.maxX : 66.5,
+    minZ: packData ? packData.minZ : -66.5,
+    maxZ: packData ? packData.maxZ : 67.8,
     safeZonesActive: false,
     safeZones: null,
     allySpawns,
@@ -1106,6 +1240,7 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
     spawnDynamicPickup,
     clearDynamicProps,
     setLowMode,
+    dispose,
     update
   };
 }

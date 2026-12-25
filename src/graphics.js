@@ -69,11 +69,75 @@ export class GraphicsManager {
     }
   };
 
+  static MAP_THEMES = {
+    desert: {
+      zenith: 0x2e6db4,
+      mid: 0x7caad4,
+      horizon: 0xdfcda9,
+      ground: 0x9a825c,
+      fog: 0xd8c7a6,
+      sunColor: 0xfff2d2,
+      sunPos: [62, 86, 44],
+      hemiSky: 0xffe9c2,
+      hemiGround: 0x6b563c,
+      hemiBase: 1.05,
+      dirColor: 0xfff2d6,
+      dirIntensity: 1.95,
+      fogScale: 1.0
+    },
+    arctic: {
+      zenith: 0x3b6fa0,
+      mid: 0x8eb8dc,
+      horizon: 0xd8e8f5,
+      ground: 0xa8bfd0,
+      fog: 0xcfe2f2,
+      sunColor: 0xfff8eb,
+      sunPos: [55, 72, 48],
+      hemiSky: 0xe6f4ff,
+      hemiGround: 0x5c748c,
+      hemiBase: 1.15,
+      dirColor: 0xfff8eb,
+      dirIntensity: 1.85,
+      fogScale: 1.08
+    },
+    dusk: {
+      zenith: 0x162238,
+      mid: 0x3a4864,
+      horizon: 0x7c6052,
+      ground: 0x2b2930,
+      fog: 0x343d50,
+      sunColor: 0xffb878,
+      sunPos: [-65, 58, 52],
+      hemiSky: 0x8aa8d6,
+      hemiGround: 0x5a4c44,
+      hemiBase: 1.32,
+      dirColor: 0xffb878,
+      dirIntensity: 1.85,
+      fogScale: 1.18
+    },
+    jungle: {
+      zenith: 0x2c6e78,
+      mid: 0x6ea89c,
+      horizon: 0xc2d4b8,
+      ground: 0x4e6644,
+      fog: 0xb0c9aa,
+      sunColor: 0xfff0c4,
+      sunPos: [58, 84, -40],
+      hemiSky: 0xe2f5d4,
+      hemiGround: 0x4b5e36,
+      hemiBase: 1.12,
+      dirColor: 0xfff0c4,
+      dirIntensity: 1.95,
+      fogScale: 1.12
+    }
+  };
+
   constructor(renderer, scene, camera) {
     this.renderer = renderer;
     this.scene = scene;
     this.camera = camera;
     this.quality = 'medium';
+    this.activeTheme = 'desert';
     this.vfxScale = 0.70;
     this.shadowInterval = 6;
     this.envIntensity = 0.75;
@@ -365,12 +429,13 @@ export class GraphicsManager {
     this.onResize();
     this.renderer.toneMappingExposure = preset.toneExposure;
 
-    if (this.scene.fog) this.scene.fog.density = preset.fogDensity;
+    const theme = GraphicsManager.MAP_THEMES[this.activeTheme] || GraphicsManager.MAP_THEMES.desert;
+    if (this.scene.fog) this.scene.fog.density = preset.fogDensity * (theme.fogScale || 1.0);
     if ('environmentIntensity' in this.scene) {
       this.scene.environmentIntensity = preset.envIntensity;
     }
     if (this.hemiLight) {
-      this.hemiLight.intensity = preset.usePMREM ? (1.2 + 0.18 * preset.envIntensity) : 1.48;
+      this.hemiLight.intensity = preset.usePMREM ? (theme.hemiBase + 0.16 * preset.envIntensity) : (theme.hemiBase + 0.42);
     }
 
     const prevType = this.renderer.shadowMap.type;
@@ -389,6 +454,46 @@ export class GraphicsManager {
       }
       this.dirLight.shadow.bias = -0.0018;
       this.dirLight.shadow.normalBias = Math.max(0.28, (156 / Math.max(256, preset.shadowMapSize)) * 1.4);
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  applyMapTheme(themeId) {
+    const key = GraphicsManager.MAP_THEMES[themeId] ? themeId : 'desert';
+    const t = GraphicsManager.MAP_THEMES[key];
+    this.activeTheme = key;
+    const preset = GraphicsManager.PRESETS[this.quality] || GraphicsManager.PRESETS.medium;
+
+    this.renderer.setClearColor(t.fog, 1);
+    if (this.scene.background && this.scene.background.setHex) {
+      this.scene.background.setHex(t.fog);
+    } else {
+      this.scene.background = new THREE.Color(t.fog);
+    }
+    if (this.scene.fog) {
+      this.scene.fog.color.setHex(t.fog);
+      this.scene.fog.density = preset.fogDensity * (t.fogScale || 1.0);
+    }
+    if (this.skyUniforms) {
+      this.skyUniforms.uZenith.value.setHex(t.zenith);
+      this.skyUniforms.uMid.value.setHex(t.mid);
+      this.skyUniforms.uHorizon.value.setHex(t.horizon);
+      this.skyUniforms.uGround.value.setHex(t.ground);
+      this.skyUniforms.uSunColor.value.setHex(t.sunColor);
+      this.skyUniforms.uSunDir.value.set(t.sunPos[0], t.sunPos[1], t.sunPos[2]).normalize();
+    }
+    if (this.hemiLight) {
+      this.hemiLight.color.setHex(t.hemiSky);
+      this.hemiLight.groundColor.setHex(t.hemiGround);
+      this.hemiLight.intensity = preset.usePMREM ? (t.hemiBase + 0.16 * preset.envIntensity) : (t.hemiBase + 0.42);
+    }
+    if (this.dirLight) {
+      this.dirLight.color.setHex(t.dirColor);
+      this.dirLight.intensity = t.dirIntensity;
+      this.dirLight.position.set(t.sunPos[0], t.sunPos[1], t.sunPos[2]);
+      this.dirLight.updateMatrix();
+    }
+    if (this.renderer.shadowMap.enabled) {
       this.renderer.shadowMap.needsUpdate = true;
     }
   }
