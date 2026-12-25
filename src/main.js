@@ -14,9 +14,10 @@ import { HUDManager } from './hud.js';
 import { MatchManager } from './match.js';
 import { SettingsAndMenuUI } from './ui.js';
 import { _raySolidBoxesDist, initWasmPhysics, isWasmPhysicsReady } from './physics.js';
+import { MultiplayerClient, MP_FEATURE_STATUS } from './net_mp.js';
 
 // ============================================================================
-// NUCLEO DEL JUEGO VANGUARD FIELD V7.2 (TypeScript + Rust WASM + Blender 3D)
+// NUCLEO DEL JUEGO VANGUARD FIELD V7.2 (TypeScript + Rust WASM + Cloudflare MP)
 // ============================================================================
 (function bootVanguardField() {
 initWasmPhysics().catch(() => {});
@@ -139,6 +140,7 @@ const Game = {
   gfx: new GraphicsManager(renderer, scene, camera),
   vfx: new VFXManager(scene),
   hud: new HUDManager(null),
+  mpClient: new MultiplayerClient(),
 
   applyGraphicsQuality(level) {
     this.gfx.setQuality(level);
@@ -860,6 +862,8 @@ window.__VF_GAME__ = {
   get adminState() { return Game.adminState; },
   get wasmReady() { return isWasmPhysicsReady(); },
   get blenderWeaponsLoaded() { return Game.weapons ? (Game.weapons.blenderLoadedCount || 0) : 0; },
+  get weaponDesignSet() { return Game.weapons ? (Game.weapons.weaponDesignSet || 'arsenal_v2_pbr') : ''; },
+  get mpStatus() { return MP_FEATURE_STATUS; },
   get equippedGrenade() { return Game.armory ? Game.armory.equippedGrenade : 'frag'; },
   get grenadeSkin() { return Game.armory ? Game.armory.grenadeSkin : 'default'; },
   startTeam(botCount = 6, difficulty = 'normal') {

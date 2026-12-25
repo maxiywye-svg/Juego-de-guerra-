@@ -146,7 +146,8 @@ export class SettingsAndMenuUI {
   hideAllScreens() {
     const ids = [
       'loading-screen', 'menu-screen', 'skins-screen', 'loadout-screen',
-      'match-config-screen', 'settings-screen', 'pause-screen', 'gameover-screen'
+      'match-config-screen', 'settings-screen', 'pause-screen', 'gameover-screen',
+      'mp-soon-screen'
     ];
     for (const id of ids) {
       const el = vfEl(id);
@@ -311,6 +312,8 @@ export class SettingsAndMenuUI {
     const on = (id, fn) => { const el = vfEl(id); if (el) el.addEventListener('click', fn); };
     on('btn-play-solo', () => this.showScreen('match-config-screen'));
     on('btn-open-skins', () => this.openArmory());
+    on('btn-open-multiplayer', () => this.showScreen('mp-soon-screen'));
+    on('btn-close-mp-soon', () => this.showScreen('menu-screen'));
     on('btn-open-settings', () => {
       this._returnScreen = 'menu-screen';
       this.showScreen('settings-screen');

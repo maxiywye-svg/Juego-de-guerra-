@@ -9,7 +9,8 @@
   "scripts": {
     "build:ts": "tsc -p tsconfig.json",
     "build:rust": "cargo build --manifest-path rust/vf-physics/Cargo.toml --target wasm32-unknown-unknown --release && mkdir -p src/wasm && cp rust/vf-physics/target/wasm32-unknown-unknown/release/vf_physics.wasm src/wasm/vf_physics.wasm",
-    "build": "npm run build:rust && npm run build:ts"
+    "build:mp": "cargo build --manifest-path rust/vf-mp-core/Cargo.toml --target wasm32-unknown-unknown --release && mkdir -p cloudflare/vf-multiplayer/src && cp rust/vf-mp-core/target/wasm32-unknown-unknown/release/vf_mp_core.wasm cloudflare/vf-multiplayer/src/vf_mp_server.wasm",
+    "build": "npm run build:rust && npm run build:mp && npm run build:ts"
   },
   "keywords": [],
   "type": "commonjs",

@@ -112,7 +112,7 @@
 
     <div class="menu-eyebrow">V7.2 · PC Y MÓVIL · 11 MAPAS · RUST WASM</div>
     <h1 class="game-title">VANGUARD FIELD</h1>
-    <p class="menu-subtitle">11 mapas aleatorios · Rust WASM + Modelos Blender 3D</p>
+    <p class="menu-subtitle">11 mapas aleatorios · Física Rust WASM · Multijugador próximamente</p>
 
     <div class="menu-hero-actions">
       <button id="btn-play-solo" type="button" class="btn btn-primary btn-play-hero">
@@ -129,6 +129,17 @@
       </button>
     </div>
 
+    <button id="btn-open-multiplayer" type="button" class="btn-mp-soon" aria-label="Multijugador próximamente">
+      <span class="btn-mp-soon-left">
+        <svg class="btn-mp-soon-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+          <path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+        <span>MULTIJUGADOR</span>
+      </span>
+      <span class="mp-soon-pill">PRÓXIMAMENTE</span>
+    </button>
+
     <div class="btn-row" style="margin-top:10px;">
       <button id="btn-open-settings" type="button" class="btn">AJUSTES</button>
       <button id="btn-fullscreen-menu" type="button" class="btn">PANTALLA COMPLETA</button>
@@ -144,6 +155,26 @@
     </div>
   </div>
 </main>
+
+<section id="mp-soon-screen" class="screen-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="mp-soon-title">
+  <div class="panel-card mp-soon-card">
+    <div class="menu-eyebrow" style="margin-bottom:4px;">SERVIDOR RUST + CLOUDFLARE</div>
+    <div class="mp-soon-head">
+      <h2 id="mp-soon-title" class="panel-title" style="margin:0;">MULTIJUGADOR</h2>
+      <span class="mp-soon-pill">PRÓXIMAMENTE</span>
+    </div>
+    <p class="mp-soon-desc">
+      El servidor autoritativo ya está programado en Rust (WASM) y optimizado para el plan gratuito de Cloudflare Workers con Durable Objects e hibernación de WebSockets. Se activará en cuanto se publique el Worker.
+    </p>
+    <ul class="mp-spec-list">
+      <li><span class="mp-spec-k">MOTOR</span><span class="mp-spec-v">Rust WASM (~30 KB)</span></li>
+      <li><span class="mp-spec-k">RED</span><span class="mp-spec-v">Binario 15 Hz</span></li>
+      <li><span class="mp-spec-k">SALAS</span><span class="mp-spec-v">Hasta 8 jugadores</span></li>
+      <li><span class="mp-spec-k">MAPAS</span><span class="mp-spec-v">11 mapas + anti-cheat</span></li>
+    </ul>
+    <button id="btn-close-mp-soon" type="button" class="btn btn-primary" style="width:100%;">VOLVER</button>
+  </div>
+</section>
 
 <!-- ===================================================================
      ARMERÍA 3D / SKINS (VISTA PREVIA 3D EN VIVO + 5 TEXTURAS NANO BANANA)

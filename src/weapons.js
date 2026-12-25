@@ -3,7 +3,6 @@ import { isTouchDevice } from './config.js';
 import { NANO_BANANA_TEXTURES, WEAPON_SKINS } from './textures.js';
 import { createThrowableModel } from './props_throwables.js';
 import { WEAPON_DEFAULT_OPTICS, getOpticMeta, buildTacticalOptic } from './optics.js';
-import { loadBlenderWeaponRig } from './weapon_meshes_loader.js';
 
 // ============================================================================
 // MODULO 9: ARMAS 3D MILITARES TACTICAS + MANOS ENGUANTADAS + ANIMACIONES
@@ -362,7 +361,7 @@ export class WeaponSystem {
       this.reserve.push(WEAPON_SPECS[i].reserve);
     }
     this.blenderLoadedCount = 0;
-    this._upgradeToBlenderWeapons();
+    this.weaponDesignSet = 'arsenal_v2_pbr';
 
     // Estado de armas y animaciones
     this._baseMatProps = {
@@ -453,7 +452,7 @@ export class WeaponSystem {
     const sBC = steelBumpC.getContext('2d');
     const sRC = steelRoughC.getContext('2d');
 
-    sAC.fillStyle = '#30363c';
+    sAC.fillStyle = '#586370';
     sAC.fillRect(0, 0, 256, 256);
     sBC.fillStyle = '#808080';
     sBC.fillRect(0, 0, 256, 256);
@@ -461,9 +460,9 @@ export class WeaponSystem {
     sRC.fillRect(0, 0, 256, 256);
 
     for (let y = 0; y < 256; y++) {
-      const streak = (Math.sin(y * 0.73) * 0.5 + Math.cos(y * 2.11) * 0.5) * 14;
-      const g = Math.max(24, Math.min(82, Math.round(49 + streak + (Math.random() - 0.5) * 8)));
-      sAC.fillStyle = `rgb(${g - 2},${g + 1},${g + 5})`;
+      const streak = (Math.sin(y * 0.73) * 0.5 + Math.cos(y * 2.11) * 0.5) * 16;
+      const g = Math.max(64, Math.min(122, Math.round(92 + streak + (Math.random() - 0.5) * 8)));
+      sAC.fillStyle = `rgb(${g - 3},${g + 2},${g + 9})`;
       sAC.fillRect(0, y, 256, 1);
 
       const bv = Math.max(90, Math.min(165, Math.round(128 + streak * 1.6)));
@@ -720,51 +719,57 @@ export class WeaponSystem {
     const mobileSafe = (typeof isTouchDevice !== 'undefined' && isTouchDevice);
     return {
       steel: new THREE.MeshStandardMaterial({
-        color: 0xd0d6dc,
+        color: 0xe6ecf2,
         map: t.steelAlbedo,
         bumpMap: mobileSafe ? null : t.steelBump,
         bumpScale: 0.003,
         roughnessMap: t.steelRough,
-        roughness: 0.42,
-        metalness: 0.85
+        roughness: 0.36,
+        metalness: 0.52,
+        emissive: 0x10151c,
+        emissiveIntensity: 0.35
       }),
       steelDark: new THREE.MeshStandardMaterial({
-        color: 0x24282e,
+        color: 0x454e59,
         bumpMap: mobileSafe ? null : t.steelBump,
         bumpScale: 0.0025,
-        roughness: 0.48,
-        metalness: 0.78
+        roughness: 0.42,
+        metalness: 0.45,
+        emissive: 0x0b0f14,
+        emissiveIntensity: 0.30
       }),
       bolt: new THREE.MeshStandardMaterial({
-        color: 0xa4acb4,
+        color: 0xc8d3de,
         map: t.carbonAlbedo,
-        roughness: 0.30,
-        metalness: 0.92
+        roughness: 0.26,
+        metalness: 0.62,
+        emissive: 0x121820,
+        emissiveIntensity: 0.30
       }),
       carbon: new THREE.MeshStandardMaterial({
-        color: 0x767c84,
+        color: 0x868e98,
         map: t.carbonAlbedo,
-        roughness: 0.46,
-        metalness: 0.56
+        roughness: 0.44,
+        metalness: 0.45
       }),
       olive: new THREE.MeshStandardMaterial({
-        color: 0xc8d0bc,
+        color: 0xd8e2c8,
         map: t.oliveAlbedo,
-        roughness: 0.68,
-        metalness: 0.18
+        roughness: 0.62,
+        metalness: 0.16
       }),
       sand: new THREE.MeshStandardMaterial({
-        color: 0xd8cdb8,
+        color: 0xe8dcc6,
         map: t.sandAlbedo,
-        roughness: 0.72,
+        roughness: 0.64,
         metalness: 0.12
       }),
       grip: new THREE.MeshStandardMaterial({
-        color: 0x25282c,
+        color: 0x353a42,
         bumpMap: mobileSafe ? null : t.gripBump,
         bumpScale: 0.006,
-        roughness: 0.84,
-        metalness: 0.08
+        roughness: 0.78,
+        metalness: 0.10
       }),
       sleeve: new THREE.MeshStandardMaterial({
         color: 0xd6dacb,
@@ -1073,69 +1078,6 @@ export class WeaponSystem {
       }
       uv.needsUpdate = true;
     });
-  }
-
-  _upgradeToBlenderWeapons() {
-    const m = this.mats;
-    for (let i = 0; i < WEAPON_SPECS.length; i++) {
-      const idx = i;
-      const isTanWeapon = (idx === 4 || idx === 8);
-      const liveMats = {
-        receiver: m.steel,
-        polymer: isTanWeapon ? m.sand : m.olive,
-        gunmetal: m.bolt,
-        darkMetal: m.steelDark,
-        rubber: m.grip,
-        brass: m.brass,
-        accent: m.accent,
-        lens: m.lensGlass,
-        emissive: m.fiberRed
-      };
-      loadBlenderWeaponRig(idx, liveMats).then((rig) => {
-        if (!rig || !rig.root) return;
-        const p = this._parts[idx];
-        const gunPivot = p && p.gunPivot;
-        if (!gunPivot) return;
-        const ejectPort = this._ejectPorts[idx];
-        const scl = this._gunScales[idx] || 1.0;
-
-        // Remove procedural children (keep ejectPort!)
-        for (let k = gunPivot.children.length - 1; k >= 0; k--) {
-          const ch = gunPivot.children[k];
-          if (ch === ejectPort) continue;
-          gunPivot.remove(ch);
-        }
-
-        gunPivot.add(rig.root);
-        p.bolt = rig.bolt || null;
-        p.boltBaseZ = p.bolt ? p.bolt.position.z : 0;
-        p.boltHandle = null;
-        p.chargeHandle = null;
-        p.chargeBaseZ = 0;
-        p.topCover = null;
-        p.mag = rig.mag || null;
-        if (p.mag) p.magBasePos.copy(p.mag.position);
-        p.pump = rig.pump || null;
-        p.pumpBaseZ = p.pump ? p.pump.position.z : 0;
-        p.opticBridgeMount = null;
-        p.opticBridgeFrame = null;
-        p.opticMount = rig.opticMount;
-        p.opticMountY = rig.opticMount ? rig.opticMount.position.y : 0.08;
-        p.activeOpticGroup = null;
-        p.isBlenderRig = true;
-
-        if (rig.ejectPos && ejectPort) {
-          ejectPort.position.set(rig.ejectPos.x, rig.ejectPos.y, rig.ejectPos.z);
-        }
-        if (rig.muzzlePos && this.muzzles[idx]) {
-          this.muzzles[idx].position.set(-rig.muzzlePos.x * scl, rig.muzzlePos.y * scl, -rig.muzzlePos.z * scl);
-        }
-        if (this.equippedOptics[idx]) {
-          this.setWeaponOptic(idx, this.equippedOptics[idx]);
-        }
-        this.blenderLoadedCount += 1;
-      }).catch(() => { /* keep procedural fallback */ });
-    }
   }
 
   _buildModel(idx) {

@@ -3297,3 +3297,100 @@ input[type="range"] {
   0%, 100% { transform: translateX(-50%) scale(1); }
   50% { transform: translateX(-50%) scale(1.09); }
 }
+
+/* ----- Multijugador (Próximamente) ----- */
+.btn-mp-soon {
+  margin-top: 8px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(242, 188, 79, 0.45);
+  background: linear-gradient(90deg, rgba(28, 36, 26, 0.94) 0%, rgba(42, 46, 32, 0.94) 100%);
+  color: var(--vf-sand-100);
+  font-family: var(--vf-font-display, inherit);
+  font-size: 0.88rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.12s ease;
+}
+.btn-mp-soon:hover { border-color: var(--vf-amber-400); }
+.btn-mp-soon:active { transform: scale(0.985); }
+.btn-mp-soon-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.btn-mp-soon-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--vf-amber-400);
+  flex-shrink: 0;
+}
+.mp-soon-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(242, 188, 79, 0.16);
+  border: 1px solid rgba(242, 188, 79, 0.55);
+  color: #f6cf78;
+  font-family: var(--vf-font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+.mp-soon-card {
+  max-width: 460px;
+  width: min(92vw, 460px);
+}
+.mp-soon-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.mp-soon-desc {
+  margin: 0 0 12px;
+  font-size: 0.84rem;
+  line-height: 1.48;
+  color: rgba(235, 229, 212, 0.88);
+}
+.mp-spec-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.mp-spec-list li {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(16, 20, 15, 0.72);
+  border: 1px solid rgba(229, 216, 184, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mp-spec-k {
+  font-family: var(--vf-font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.09em;
+  color: rgba(242, 188, 79, 0.9);
+}
+.mp-spec-v {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #f4efe0;
+}
+@media (max-height: 460px) {
+  .btn-mp-soon { margin-top: 6px; padding: 6px 12px; font-size: 0.8rem; }
+  .mp-spec-list { gap: 5px; margin-bottom: 10px; }
+  .mp-spec-list li { padding: 5px 8px; }
+}
+

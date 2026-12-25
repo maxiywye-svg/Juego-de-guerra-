@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vanguard-field-mp",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-12-25",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MATCH_ROOMS",
+        "class_name": "MatchRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "MatchRoom"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "type": "CompiledWasm",
+      "globs": ["**/*.wasm"],
+      "fallthrough": true
+    }
+  ],
+  "vars": {
+    "MAX_PLAYERS_PER_ROOM": "8",
+    "TICK_RATE_HZ": "15",
+    "ALLOWED_ORIGINS": "https://juego-de-guerra.vercel.app"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

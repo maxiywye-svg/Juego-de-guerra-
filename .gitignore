@@ -1,3 +1,5 @@
 node_modules/
 rust/vf-physics/target/
+rust/vf-mp-core/target/
+.wrangler/
 .DS_Store
