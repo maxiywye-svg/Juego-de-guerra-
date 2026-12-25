@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DE_POLVO_MATS, DE_POLVO_CALLOUTS, DE_POLVO_PRIMS } from './de_polvo_data.js';
 import { MAPS_PACK_DATA } from './maps_pack_data.js';
 import { createWoodCrateModel, createMedkitPickupModel, createAmmoBoxPickupModel } from './props_throwables.js';
+import { _raySolidBoxesDist } from './physics.js';
 
 export const MAP_POOL = ['de_polvo', 'de_helado', 'de_fabrica', 'de_templo'];
 export const MAP_CATALOG = {
@@ -1165,11 +1166,20 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
   const navGraph = {
     nodes: _navNodes,
     count: _nCount,
-    nearestNode(x, z, curY = 0) {
+    nearestNode(x, z, curY = 0, preferNode = -1) {
       let bestId = 0, bestScore = Infinity;
+      const rayY = curY + 0.95;
       for (let i = 0; i < _nCount; i++) {
         const n = _navNodes[i];
-        const sc = Math.hypot(n.x - x, n.z - z) + Math.abs(n.y - curY) * 2.5;
+        const dx = n.x - x, dz = n.z - z;
+        const d = Math.hypot(dx, dz);
+        let sc = d + Math.abs(n.y - curY) * 2.5;
+        if (i === preferNode && d < 16) sc -= 1.5;
+        if (sc >= bestScore) continue;
+        if (d > 0.6) {
+          const hitDist = _raySolidBoxesDist(x, rayY, z, dx / d, 0, dz / d, d - 0.35, solidBoxes);
+          if (hitDist < d - 0.35) sc += 42.0;
+        }
         if (sc < bestScore) { bestScore = sc; bestId = i; }
       }
       return bestId;

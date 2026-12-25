@@ -1092,10 +1092,28 @@ export class SquadDirector {
             if (d < bestD) { bestD = d; bestPos = { x: player.body.position.x, y: player.body.position.y - player.radius, z: player.body.position.z }; }
           }
           if (bestPos) {
-            b.role = 'hunter';
-            b.tacticState = 'hunt';
-            b.goalNode = ng.nearestNode(bestPos.x, bestPos.z, bestPos.y);
-            b.lane = ng.nodes[b.goalNode] ? ng.nodes[b.goalNode].lane : 'MID';
+            const newGoal = ng.nearestNode(bestPos.x, bestPos.z, bestPos.y);
+            const hasCommitted = (
+              b.goalNode >= 0 && b.goalCommitTimer > 0 &&
+              b.curNode !== b.goalNode && b.goalNode !== b.blockedNodeId
+            );
+            let shouldSwitch = !hasCommitted;
+            if (hasCommitted && newGoal !== b.goalNode && newGoal !== b.blockedNodeId) {
+              const curGoalNode = ng.nodes[b.goalNode];
+              const curGoalDist = curGoalNode ? Math.hypot(curGoalNode.x - b.pos.x, curGoalNode.z - b.pos.z) : Infinity;
+              if (bestD < 11.0 || bestD < curGoalDist * 0.65) {
+                shouldSwitch = true;
+              }
+            }
+            if (shouldSwitch) {
+              b.role = 'hunter';
+              b.tacticState = 'hunt';
+              if (newGoal !== b.goalNode) {
+                b.goalNode = newGoal;
+                b.goalCommitTimer = 2.8 + Math.random() * 1.4;
+              }
+              b.lane = ng.nodes[b.goalNode] ? ng.nodes[b.goalNode].lane : 'MID';
+            }
           }
         }
         continue;
@@ -1190,36 +1208,69 @@ export class SquadDirector {
         if (assignedRescuerIds.has(b.id) || assignedCoverIds.has(b.id)) continue;
         b.rescueTarget = null;
         b.rescuePhase = 'none';
-        if (rec.active && rec.priority >= 2 && rec.nodeId >= 0) {
+        if (b.curNode === b.goalNode && b.goalNode >= 0) {
+          b.goalCommitTimer = 0;
+        }
+        const isHighIntel = Boolean(rec.active && rec.priority >= 2 && rec.nodeId >= 0);
+        const isCommitted = (
+          b.goalNode >= 0 && b.goalCommitTimer > 0 &&
+          b.curNode !== b.goalNode && b.goalNode !== b.blockedNodeId
+        );
+        if (isHighIntel) {
           // 1-2 nearest teammates regroup directly onto contact; others flank via adjacent lane!
-          if (i === closestIdx || i === closest2Idx || members.length <= 2) {
+          const wantState = (i === closestIdx || i === closest2Idx || members.length <= 2) ? 'regroup' : 'flank';
+          if (isCommitted && b.tacticState === wantState && !(wantState === 'regroup' && b.tacticState !== 'regroup')) {
+            continue;
+          }
+          if (wantState === 'regroup') {
             b.role = 'support';
             b.tacticState = 'regroup';
-            b.goalNode = rec.nodeId;
+            if (b.goalNode !== rec.nodeId) {
+              b.goalNode = rec.nodeId;
+              b.goalCommitTimer = 2.6 + Math.random() * 1.2;
+            }
             b.lane = ng.nodes[rec.nodeId] ? ng.nodes[rec.nodeId].lane : 'MID';
           } else {
             const flankNode = this._pickFlankNode(rec.nodeId, ng);
+            const targetGoal = flankNode >= 0 ? flankNode : rec.nodeId;
             b.role = 'flank';
             b.tacticState = 'flank';
-            b.goalNode = flankNode >= 0 ? flankNode : rec.nodeId;
+            if (b.goalNode !== targetGoal) {
+              b.goalNode = targetGoal;
+              b.goalCommitTimer = 2.6 + Math.random() * 1.2;
+            }
             b.lane = ng.nodes[b.goalNode] ? ng.nodes[b.goalNode].lane : 'MID';
           }
-        } else if (forceHunt && enemies.length > 0) {
-          const ePos = enemies[i % enemies.length];
-          b.role = 'hunter';
-          b.tacticState = 'hunt';
-          b.goalNode = ng.nearestNode(ePos.x, ePos.z, ePos.y);
-          b.lane = ng.nodes[b.goalNode] ? ng.nodes[b.goalNode].lane : 'MID';
         } else {
-          const plan = this._pickPlaybookPlan(teamKey, this.playbooks[teamKey], i, members.length);
-          b.role = plan.role;
-          b.lane = plan.lane;
-          b.tacticState = 'spread';
-          b.goalNode = plan.node;
-          if (b.curNode === plan.node && enemies.length > 0) {
+          // Keep current goal committed unless regrouping ended or goal reached/blocked
+          if (isCommitted && b.tacticState !== 'regroup') {
+            continue;
+          }
+          if (forceHunt && enemies.length > 0) {
             const ePos = enemies[i % enemies.length];
+            const targetGoal = ng.nearestNode(ePos.x, ePos.z, ePos.y);
+            b.role = 'hunter';
             b.tacticState = 'hunt';
-            b.goalNode = ng.nearestNode(ePos.x, ePos.z, ePos.y);
+            if (b.goalNode !== targetGoal) {
+              b.goalNode = targetGoal;
+              b.goalCommitTimer = 2.6 + Math.random() * 1.2;
+            }
+            b.lane = ng.nodes[b.goalNode] ? ng.nodes[b.goalNode].lane : 'MID';
+          } else {
+            const plan = this._pickPlaybookPlan(teamKey, this.playbooks[teamKey], i, members.length);
+            b.role = plan.role;
+            b.lane = plan.lane;
+            b.tacticState = 'spread';
+            let targetGoal = plan.node;
+            if (b.curNode === plan.node && enemies.length > 0) {
+              const ePos = enemies[i % enemies.length];
+              b.tacticState = 'hunt';
+              targetGoal = ng.nearestNode(ePos.x, ePos.z, ePos.y);
+            }
+            if (b.goalNode !== targetGoal) {
+              b.goalNode = targetGoal;
+              b.goalCommitTimer = 2.6 + Math.random() * 1.2;
+            }
           }
         }
       }
@@ -1342,10 +1393,17 @@ export class Bot {
       : new THREE.Vector3(spawn ? spawn.x : 0, spawn ? (spawn.y || 0) : 0, spawn ? spawn.z : 0);
     this.stuckAnchor = _spVec.clone();
     this.stuckTimer = 0;
+    this.progressAnchor = _spVec.clone();
+    this.progressTimer = 0;
+    this.oscillateCount = 0;
     this.unstuckTimer = 0;
     this.unstuckDir = new THREE.Vector3(1, 0, 0);
     this.avoidSide = 0;
     this.avoidTimer = 0;
+    this._avoidClearTimer = 0;
+    this.goalCommitTimer = 0;
+    this.blockedNodeId = -1;
+    this.blockedNodeTimer = 0;
     this.inOwnSafeZone = false;
 
     // Zero-GC combat memory
@@ -1446,6 +1504,10 @@ export class Bot {
     this.unstuckTimer = 0;
     this.avoidSide = 0;
     this.avoidTimer = 0;
+    this._avoidClearTimer = 0;
+    this.goalCommitTimer = 0;
+    this.blockedNodeId = -1;
+    this.blockedNodeTimer = 0;
     this.alertTimer = 0;
     this.lastSeenTimer = 0;
     this.lastAttacker = null;
@@ -1466,6 +1528,9 @@ export class Bot {
     this._intelReportTimer = 0;
     this.stuckAnchor.copy(this.pos);
     this.stuckTimer = 0;
+    this.progressAnchor.copy(this.pos);
+    this.progressTimer = 0;
+    this.oscillateCount = 0;
     this.mesh.visible = true;
     this.visual.setHealthRatio(1);
     this.yaw = Math.atan2(-spawn.x, -spawn.z);
@@ -1669,6 +1734,28 @@ export class Bot {
     return _raySolidBoxesDist(this.pos.x, (this.groundY || 0) + 0.95, this.pos.z, dx, 0, dz, maxDist, _nb);
   }
 
+  _hasClearWalkPath(tx, tz, targetY = null) {
+    const gy = this.groundY || 0;
+    if (targetY !== null && Math.abs(targetY - gy) > 0.85) return false;
+    const dx = tx - this.pos.x, dz = tz - this.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.25) return true;
+    const inv = 1 / dist;
+    const nx = dx * inv, nz = dz * inv;
+    const px = -nz, pz = nx;
+    const rayY = gy + 0.65;
+    const maxD = dist - 0.32;
+    if (maxD <= 0.05) return true;
+    const _m = this.game.map;
+    const _nb = _m.getNearbySolidBoxes
+      ? _m.getNearbySolidBoxes((this.pos.x + tx) * 0.5, (this.pos.z + tz) * 0.5, dist * 0.5 + 1.5, this._nearbyBoxes)
+      : _m.solidBoxes;
+    if (_raySolidBoxesDist(this.pos.x, rayY, this.pos.z, nx, 0, nz, maxD, _nb) < maxD) return false;
+    if (_raySolidBoxesDist(this.pos.x + px * 0.42, rayY, this.pos.z + pz * 0.42, nx, 0, nz, maxD, _nb) < maxD) return false;
+    if (_raySolidBoxesDist(this.pos.x - px * 0.42, rayY, this.pos.z - pz * 0.42, nx, 0, nz, maxD, _nb) < maxD) return false;
+    return true;
+  }
+
   _findTarget() {
     const mode = this.game.match.mode;
     const out = this._target;
@@ -1760,13 +1847,102 @@ export class Bot {
   }
 
   _pickClearestDirection() {
-    let bestA = 0, bestDist = -1;
-    for (let i = 0; i < 8; i++) {
-      const a = i * (Math.PI * 0.25) + (Math.random() - 0.5) * 0.2;
-      const d = this._castWallDist(a, 6.0);
-      if (d > bestDist) { bestDist = d; bestA = a; }
+    let bestA = 0, bestScore = -Infinity;
+    const vLen = Math.hypot(this.vel.x, this.vel.z);
+    const hasVel = vLen > 0.35;
+    const revA = hasVel ? Math.atan2(-this.vel.x, -this.vel.z) : 0;
+    for (let i = 0; i < 12; i++) {
+      const a = i * (Math.PI / 6) + (Math.random() - 0.5) * 0.12;
+      const d = this._castWallDist(a, 7.5);
+      let score = d;
+      if (hasVel) {
+        let diff = Math.abs(a - revA);
+        if (diff > Math.PI) diff = Math.PI * 2 - diff;
+        // Mild tie-breaker away from reversing straight back into where we came from
+        score += (diff / Math.PI) * 1.15;
+      }
+      if (score > bestScore) { bestScore = score; bestA = a; }
     }
     return bestA;
+  }
+
+  _recoverFromStuck(_ng, isOscillating) {
+    this.stuckCount += 1;
+    if (this.nextNavNode >= 0) {
+      this.blockedNodeId = this.nextNavNode;
+      this.blockedNodeTimer = 3.5;
+    }
+    this.strafeDir = -this.strafeDir;
+    this.avoidSide = this.avoidSide !== 0 ? -this.avoidSide : (Math.random() < 0.5 ? -1 : 1);
+    this.avoidTimer = 1.8;
+    this._avoidClearTimer = 0;
+
+    let pickedEscape = false;
+    if (_ng && _ng.nodes && _ng.nodes.length) {
+      const nodes = _ng.nodes;
+      const curGoal = (this.goalNode >= 0 && this.goalNode < nodes.length) ? nodes[this.goalNode] : null;
+      let bestEsc = null, bestEscScore = -Infinity;
+      const pickFresh = isOscillating || this.stuckCount >= 2;
+      for (let i = 0; i < nodes.length; i++) {
+        if (i === this.blockedNodeId) continue;
+        const n = nodes[i];
+        const d = Math.hypot(n.x - this.pos.x, n.z - this.pos.z);
+        if (d < 3.2 || d > 24.0) continue;
+        if (!this._hasClearWalkPath(n.x, n.z, n.y)) continue;
+        let sc = pickFresh ? (d * 0.45 + Math.random() * 5.0) : (Math.random() * 2.5);
+        if (!pickFresh && curGoal) {
+          sc -= Math.hypot(curGoal.x - n.x, curGoal.z - n.z) * 0.65;
+        }
+        if (sc > bestEscScore) { bestEscScore = sc; bestEsc = n; }
+      }
+      if (bestEsc) {
+        const ux = bestEsc.x - this.pos.x, uz = bestEsc.z - this.pos.z;
+        const ul = Math.hypot(ux, uz) || 1;
+        this.unstuckDir.set(ux / ul, 0, uz / ul);
+        pickedEscape = true;
+      }
+
+      if (pickFresh) {
+        let bestNewGoal = -1, bestNGScore = -Infinity;
+        for (let i = 0; i < nodes.length; i++) {
+          if (i === this.blockedNodeId || i === this.goalNode) continue;
+          const n = nodes[i];
+          const d = Math.hypot(n.x - this.pos.x, n.z - this.pos.z);
+          if (d <= 14.0) continue;
+          const sc = d + Math.random() * 12.0;
+          if (sc > bestNGScore) { bestNGScore = sc; bestNewGoal = i; }
+        }
+        if (bestNewGoal >= 0) {
+          this.goalNode = bestNewGoal;
+          this.goalCommitTimer = 3.6;
+        }
+      }
+    }
+
+    if (!pickedEscape) {
+      const a = this._pickClearestDirection();
+      this.unstuckDir.set(Math.sin(a), 0, Math.cos(a));
+    }
+
+    // Hop to clear low edges / corners!
+    if (!this.isJumping && this.jumpCooldown <= 0) {
+      this.isJumping = true;
+      this.jumpVelY = 5.2;
+      this.jumpCooldown = 1.2;
+    }
+
+    // Hard corner escape nudge only when the escape ray is genuinely clear
+    if (this.stuckCount >= 3) {
+      const escA = Math.atan2(this.unstuckDir.x, this.unstuckDir.z);
+      if (this._castWallDist(escA, 1.2) > 0.9) {
+        this.pos.x += this.unstuckDir.x * 0.45;
+        this.pos.z += this.unstuckDir.z * 0.45;
+      }
+      this.stuckCount = 0;
+    }
+
+    this.unstuckTimer = isOscillating ? 1.25 : 0.85;
+    this.waypoint = null;
   }
 
   _updateLaserTelegraph(show, target) {
@@ -1881,13 +2057,18 @@ export class Bot {
     }
     if (this.avoidTimer > 0) {
       this.avoidTimer -= dt;
-      if (this.avoidTimer <= 0) this.avoidSide = 0;
+      if (this.avoidTimer <= 0 && this._avoidClearTimer > 0.45) this.avoidSide = 0;
+    }
+    if (this.goalCommitTimer > 0) this.goalCommitTimer -= dt;
+    if (this.blockedNodeTimer > 0) {
+      this.blockedNodeTimer -= dt;
+      if (this.blockedNodeTimer <= 0) this.blockedNodeId = -1;
     }
 
     const _mapRef = this.game.map;
     const _ng = _mapRef && _mapRef.navGraph;
     if (_ng) {
-      this.curNode = _ng.nearestNode(this.pos.x, this.pos.z, this.groundY || 0);
+      this.curNode = _ng.nearestNode(this.pos.x, this.pos.z, this.groundY || 0, this.curNode);
     }
 
     this._targetScanTimer -= dt;
@@ -1920,24 +2101,27 @@ export class Bot {
     let dx = 0, dz = 0;
     let speedMul = 1.0;
 
-    // Helper: navigate via precomputed NavGraph with direct-corner shortcutting
+    // Helper: navigate via precomputed NavGraph with safe walk-width shortcutting
     const steerViaNavNode = (goalId, applyOffset = true) => {
       if (!_ng || goalId < 0 || goalId >= _ng.count) return false;
-      const cur = this.curNode >= 0 ? this.curNode : _ng.nearestNode(this.pos.x, this.pos.z, this.groundY || 0);
+      const cur = this.curNode >= 0 ? this.curNode : _ng.nearestNode(this.pos.x, this.pos.z, this.groundY || 0, this.curNode);
       const goalN = _ng.nodes[goalId];
       if (!goalN) return false;
       const dGoal = Math.hypot(goalN.x - this.pos.x, goalN.z - this.pos.z);
-      if (cur === goalId && dGoal < 2.4) return false;
+      if (cur === goalId && dGoal < 2.6) {
+        this.goalCommitTimer = 0;
+        return false;
+      }
       let hopId = _ng.nextNode(cur, goalId);
       if (hopId < 0) hopId = goalId;
-      // Direct shortcut to node after next if visible and close enough
+      // Direct shortcut to node after next only if full body width is clear at waist height
       let steerId = hopId;
       if (hopId !== goalId) {
         const hopN = _ng.nodes[hopId];
         const next2 = _ng.nextNode(hopId, goalId);
         if (next2 >= 0 && next2 !== hopId) {
           const n2 = _ng.nodes[next2];
-          if (Math.hypot(n2.x - this.pos.x, n2.z - this.pos.z) < 16.0 && this._hasLOS(n2, false)) {
+          if (n2 && Math.hypot(n2.x - this.pos.x, n2.z - this.pos.z) < 12.0 && this._hasClearWalkPath(n2.x, n2.z, n2.y)) {
             steerId = next2;
           }
         }
@@ -1945,6 +2129,20 @@ export class Bot {
         if (hopN && Math.hypot(hopN.x - this.pos.x, hopN.z - this.pos.z) < 2.4 && next2 >= 0) {
           steerId = next2;
         }
+      }
+      // If steerId was recently blocked, pick an alternate clear neighbor from cur
+      if (steerId === this.blockedNodeId && this.blockedNodeTimer > 0 && _ng.nodes[cur] && _ng.nodes[cur].adj) {
+        const adj = _ng.nodes[cur].adj;
+        let altId = -1, altBest = Infinity;
+        for (let ai = 0; ai < adj.length; ai++) {
+          const cid = adj[ai];
+          if (cid === this.blockedNodeId || cid === cur) continue;
+          const cn = _ng.nodes[cid];
+          if (!cn || !this._hasClearWalkPath(cn.x, cn.z, cn.y)) continue;
+          const score = _ng.dist(cid, goalId);
+          if (score < altBest) { altBest = score; altId = cid; }
+        }
+        if (altId >= 0) steerId = altId;
       }
       this.nextNavNode = steerId;
       const sn = _ng.nodes[steerId];
@@ -2179,18 +2377,30 @@ export class Bot {
       }
     }
 
-    // Separation between bots (relaxed when dragging/reviving teammate)
+    // Separation between bots (doorway-safe: sidestep instead of bouncing backward)
     if (!isActivelyReviving) {
+      const hLen = Math.hypot(dx, dz);
+      const hnx = hLen > 0.1 ? dx / hLen : 0;
+      const hnz = hLen > 0.1 ? dz / hLen : 0;
       for (let i = 0; i < allBots.length; i++) {
         const o = allBots[i];
         if (o === this || !o.alive || o === this.rescueTarget) continue;
         const sx = this.pos.x - o.pos.x, sz = this.pos.z - o.pos.z;
         const dSq = sx * sx + sz * sz;
-        if (dSq < 7.84 && dSq > 0.001) {
+        if (dSq < 3.42 && dSq > 0.001) {
           const d = Math.sqrt(dSq);
-          const w = (2.8 - d) * 0.95;
-          dx += (sx / d) * w;
-          dz += (sz / d) * w;
+          const w = (1.85 - d) * 0.72;
+          let px = (sx / d) * w;
+          let pz = (sz / d) * w;
+          if (hLen > 0.1) {
+            const back = px * hnx + pz * hnz;
+            if (back < 0) {
+              px -= hnx * back;
+              pz -= hnz * back;
+            }
+          }
+          dx += px;
+          dz += pz;
         } else if (
           this.tacticState === 'regroup' && !hasLoS &&
           o.team === this.team && o.tacticState === 'regroup' &&
@@ -2206,23 +2416,30 @@ export class Bot {
     const dLen = Math.hypot(dx, dz);
     if (dLen > 0.01) { dx /= dLen; dz /= dLen; }
 
-    // Throttled zero-GC 4-ray corner whisker wall avoidance (~12Hz)
+    // Throttled zero-GC corner whisker wall avoidance with committed turn side (~12Hz)
     if (dLen > 0.01 && this.unstuckTimer <= 0 && !isActivelyReviving) {
       this._avoidScanTimer -= dt;
       if (this._avoidScanTimer <= 0) {
         this._avoidScanTimer = 0.075 + Math.random() * 0.03;
         const baseA = Math.atan2(dx, dz);
-        const dc = this._castWallDist(baseA, 2.7);
-        if (dc < 2.35) {
+        const dc = this._castWallDist(baseA, 2.8);
+        if (dc < 2.45) {
+          this._avoidClearTimer = 0;
           if (this.avoidSide === 0) {
-            const dl = this._castWallDist(baseA - 0.52, 3.0) + this._castWallDist(baseA - 1.05, 2.4);
-            const dr = this._castWallDist(baseA + 0.52, 3.0) + this._castWallDist(baseA + 1.05, 2.4);
+            const dl = this._castWallDist(baseA - 0.55, 4.2) + this._castWallDist(baseA - 1.15, 3.2);
+            const dr = this._castWallDist(baseA + 0.55, 4.2) + this._castWallDist(baseA + 1.15, 3.2);
             this.avoidSide = dl > dr ? -1 : 1;
-            this.avoidTimer = 0.48;
+            this.avoidTimer = 1.8;
+          } else {
+            this.avoidTimer = Math.max(this.avoidTimer, 0.9);
           }
-          this._cachedTurn = this.avoidSide * (dc < 1.15 ? 1.42 : 0.98);
+          this._cachedTurn = this.avoidSide * (dc < 1.25 ? 1.48 : 0.92);
         } else {
           this._cachedTurn = 0;
+          this._avoidClearTimer += 0.09;
+          if (this._avoidClearTimer > 0.45 && this.avoidTimer <= 0) {
+            this.avoidSide = 0;
+          }
         }
       }
       if (this._cachedTurn !== 0) {
@@ -2273,45 +2490,38 @@ export class Bot {
       rt.yaw = Math.atan2(this.pos.x - rt.pos.x, this.pos.z - rt.pos.z);
     }
 
-    // Anti-stuck watchdog (skips while intentionally holding position to revive)
-    if (!isActivelyReviving) {
+    // Two-tier anti-stuck & oscillation watchdog (skips while reviving or actively fighting with LoS)
+    if (!isActivelyReviving && !(hasLoS && target)) {
       this.stuckTimer += dt;
-      if (this.stuckTimer > 0.45) {
+      if (this.stuckTimer > 0.50) {
         const sdx = this.pos.x - this.stuckAnchor.x, sdz = this.pos.z - this.stuckAnchor.z;
-        if (sdx * sdx + sdz * sdz < 0.08 && dLen > 0.1) {
-          this.stuckCount += 1;
-          this.strafeDir = -this.strafeDir;
-          this.avoidSide = 0;
-          const a = this._pickClearestDirection();
-          if (_ng && this.stuckCount < 2) {
-            const nn = _ng.nodes[_ng.nearestNode(this.pos.x, this.pos.z, this.groundY || 0)];
-            const ux = nn.x - this.pos.x, uz = nn.z - this.pos.z;
-            const ul = Math.hypot(ux, uz);
-            if (ul > 0.6) this.unstuckDir.set(ux / ul, 0, uz / ul);
-            else this.unstuckDir.set(Math.sin(a), 0, Math.cos(a));
-          } else {
-            this.unstuckDir.set(Math.sin(a), 0, Math.cos(a));
-          }
-          // Hop to clear low edges / corners!
-          if (!this.isJumping && this.jumpCooldown <= 0) {
-            this.isJumping = true;
-            this.jumpVelY = 5.2;
-            this.jumpCooldown = 1.2;
-          }
-          // Hard corner escape nudge after 2 consecutive stalls
-          if (this.stuckCount >= 2) {
-            this.pos.x += this.unstuckDir.x * 0.42;
-            this.pos.z += this.unstuckDir.z * 0.42;
-            this.stuckCount = 0;
-          }
-          this.unstuckTimer = 0.55;
-          this.waypoint = null;
-        } else if (sdx * sdx + sdz * sdz >= 0.18) {
+        const sDistSq = sdx * sdx + sdz * sdz;
+        if (sDistSq < 0.1225 && dLen > 0.1) {
+          this._recoverFromStuck(_ng, false);
+        } else if (sDistSq >= 0.25) {
           this.stuckCount = 0;
         }
         this.stuckAnchor.copy(this.pos);
         this.stuckTimer = 0;
       }
+
+      this.progressTimer += dt;
+      if (this.progressTimer >= 2.2) {
+        const pdx = this.pos.x - this.progressAnchor.x, pdz = this.pos.z - this.progressAnchor.z;
+        if (pdx * pdx + pdz * pdz < 5.76 && dLen > 0.1) {
+          this.oscillateCount += 1;
+          this._recoverFromStuck(_ng, true);
+        } else {
+          this.oscillateCount = 0;
+        }
+        this.progressAnchor.copy(this.pos);
+        this.progressTimer = 0;
+      }
+    } else {
+      this.stuckAnchor.copy(this.pos);
+      this.stuckTimer = 0;
+      this.progressAnchor.copy(this.pos);
+      this.progressTimer = 0;
     }
 
     let wantYaw = this.yaw;
