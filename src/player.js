@@ -865,9 +865,10 @@ export class PlayerController {
         rTarget.reviveProgress = Math.min(1, (rTarget.reviveProgress || 0) + safeDt / 2.4);
         if (rTarget.reviveProgress >= 1) {
           if (typeof rTarget._reviveFromDowned === 'function') rTarget._reviveFromDowned(this);
-          if (this.game.armory && this.game.armory.addCoins) this.game.armory.addCoins(25);
+          const isAdmin = this.game.match && this.game.match.mode === 'admin';
+          if (!isAdmin && this.game.armory && this.game.armory.addCoins) this.game.armory.addCoins(25);
           if (this.game.hud && this.game.hud.showToast) {
-            this.game.hud.showToast('ALIADO REVIVIDO (+25 MONEDAS)', false, 2.0);
+            this.game.hud.showToast(isAdmin ? 'ALIADO REVIVIDO' : 'ALIADO REVIVIDO (+25 MONEDAS)', false, 2.0);
           }
           this.isReviving = false;
           this.reviveTarget = null;
@@ -1017,30 +1018,51 @@ export class PlayerController {
       } else if (this.body.velocity.y < 0) {
         this.body.velocity.y = 0;
       }
+      const prevPx = this.body.position.x;
+      const prevPz = this.body.position.z;
       this.body.position.x += this.body.velocity.x * safeDt;
       this.body.position.z += this.body.velocity.z * safeDt;
       this.body.position.y += this.body.velocity.y * safeDt;
 
-      const minBX = (mapRefSz && Number.isFinite(mapRefSz.minX)) ? mapRefSz.minX + 0.45 : -66;
-      const maxBX = (mapRefSz && Number.isFinite(mapRefSz.maxX)) ? mapRefSz.maxX - 0.45 : 66;
-      const minBZ = (mapRefSz && Number.isFinite(mapRefSz.minZ)) ? mapRefSz.minZ + 0.45 : -66;
-      const maxBZ = (mapRefSz && Number.isFinite(mapRefSz.maxZ)) ? mapRefSz.maxZ - 0.45 : 67.2;
-      this.body.position.x = vfClamp(this.body.position.x, minBX, maxBX);
-      this.body.position.z = vfClamp(this.body.position.z, minBZ, maxBZ);
+      const minBX = (mapRefSz && Number.isFinite(mapRefSz.minX)) ? mapRefSz.minX : -66;
+      const maxBX = (mapRefSz && Number.isFinite(mapRefSz.maxX)) ? mapRefSz.maxX : 66;
+      const minBZ = (mapRefSz && Number.isFinite(mapRefSz.minZ)) ? mapRefSz.minZ : -66;
+      const maxBZ = (mapRefSz && Number.isFinite(mapRefSz.maxZ)) ? mapRefSz.maxZ : 67.2;
 
       if (mapRefSz && typeof resolveSolidCollisions === 'function') {
         const halfH = this.isCrouching ? 0.61 : 0.88;
         const feetBefore = this.body.position.y - this.radius;
         const colProxy = {
           position: { x: this.body.position.x, y: feetBefore + halfH, z: this.body.position.z },
+          previousPosition: { x: prevPx, y: feetBefore + halfH, z: prevPz },
           velocity: this.body.velocity
         };
         const nb = mapRefSz.getNearbySolidBoxes
           ? mapRefSz.getNearbySolidBoxes(this.body.position.x, this.body.position.z, 2.2, this._nearbyBoxes)
           : mapRefSz.solidBoxes;
-        resolveSolidCollisions(colProxy, this.radius, halfH, nb, 0, null, 0.72);
+        resolveSolidCollisions(
+          colProxy,
+          this.radius,
+          halfH,
+          nb,
+          0,
+          null,
+          0.72,
+          { minX: minBX, maxX: maxBX, minZ: minBZ, maxZ: maxBZ }
+        );
         this.body.position.x = colProxy.position.x;
         this.body.position.z = colProxy.position.z;
+      } else {
+        this.body.position.x = vfClamp(this.body.position.x, minBX + 0.45, maxBX - 0.45);
+        this.body.position.z = vfClamp(this.body.position.z, minBZ + 0.45, maxBZ - 0.45);
+      }
+
+      if (this.body.position.y < -2.0) {
+        const recY = (mapRefSz && mapRefSz.getGroundHeight)
+          ? mapRefSz.getGroundHeight(this.body.position.x, this.body.position.z, 6.0)
+          : 0;
+        this.body.position.y = recY + this.radius + 0.1;
+        this.body.velocity.y = 0;
       }
 
       const newFootY = this.body.position.y - this.radius;

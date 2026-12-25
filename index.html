@@ -14,7 +14,8 @@
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
   }
 }
 </script>
@@ -69,7 +70,7 @@
     </svg>
 
     <div class="loading-kicker">OPERACIÓN TÁCTICA · FPS 3D</div>
-    <h1 class="loading-title">VANGUARD FIELD<span class="ver-badge">V7.1</span></h1>
+    <h1 class="loading-title">VANGUARD FIELD<span class="ver-badge">V7.2</span></h1>
 
     <div id="loading-studio-logo" class="studio-logo studio-logo-loading">
       <svg class="studio-crest" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -109,9 +110,9 @@
       <span id="menu-skin-chip" class="skin-equipped-chip">SKIN: Estándar Militar</span>
     </div>
 
-    <div class="menu-eyebrow">V7.1 · PC Y MÓVIL · 4 MAPAS · MODO EXTREMO</div>
+    <div class="menu-eyebrow">V7.2 · PC Y MÓVIL · 11 MAPAS · RUST WASM</div>
     <h1 class="game-title">VANGUARD FIELD</h1>
-    <p class="menu-subtitle">4 mapas aleatorios (25% c/u): Polvo, Polar, Refinería y Templo</p>
+    <p class="menu-subtitle">11 mapas aleatorios · Rust WASM + Modelos Blender 3D</p>
 
     <div class="menu-hero-actions">
       <button id="btn-play-solo" type="button" class="btn btn-primary btn-play-hero">
@@ -577,17 +578,24 @@
 
 <aside id="admin-panel" hidden aria-label="Panel de Administrador">
   <div class="admin-head">
-    <span>PANEL ADMIN · V7.1</span>
+    <span>PANEL ADMIN · V7.2</span>
     <button id="btn-close-admin" type="button" class="admin-close-btn" aria-label="Cerrar panel"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
   </div>
   <div class="admin-body">
     <div class="admin-sec">
-      <div class="admin-sec-title">MAPAS (4 · 25% ALEATORIO)</div>
+      <div class="admin-sec-title">MAPAS (11 · ALEATORIO)</div>
       <div class="admin-grid">
         <button type="button" class="admin-chip" data-amap="de_polvo">Polvo</button>
         <button type="button" class="admin-chip" data-amap="de_helado">Polar</button>
         <button type="button" class="admin-chip" data-amap="de_fabrica">Refinería</button>
         <button type="button" class="admin-chip" data-amap="de_templo">Templo</button>
+        <button type="button" class="admin-chip" data-amap="de_neblina">Metro</button>
+        <button type="button" class="admin-chip" data-amap="de_puerto">Puerto</button>
+        <button type="button" class="admin-chip" data-amap="de_oasis">Oasis</button>
+        <button type="button" class="admin-chip" data-amap="de_bunker">Búnker</button>
+        <button type="button" class="admin-chip" data-amap="de_mercado">Mercado</button>
+        <button type="button" class="admin-chip" data-amap="de_estadio">Estadio</button>
+        <button type="button" class="admin-chip" data-amap="de_volcan">Volcán</button>
       </div>
     </div>
     <div class="admin-sec">

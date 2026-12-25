@@ -13,12 +13,13 @@ import { PlayerController } from './player.js';
 import { HUDManager } from './hud.js';
 import { MatchManager } from './match.js';
 import { SettingsAndMenuUI } from './ui.js';
-import { _raySolidBoxesDist } from './physics.js';
+import { _raySolidBoxesDist, initWasmPhysics, isWasmPhysicsReady } from './physics.js';
 
 // ============================================================================
-// NUCLEO DEL JUEGO VANGUARD FIELD v3.0 Y BUCLE PRINCIPAL (Offline, 60+ FPS)
+// NUCLEO DEL JUEGO VANGUARD FIELD V7.2 (TypeScript + Rust WASM + Blender 3D)
 // ============================================================================
 (function bootVanguardField() {
+initWasmPhysics().catch(() => {});
 const canvas = document.getElementById('game-canvas');
 const _lowEndHint = Boolean(
   (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
@@ -857,6 +858,8 @@ window.__VF_GAME__ = {
   get adminPlaceKind() { return Game.adminPlaceKind; },
   set adminPlaceKind(v) { Game.adminPlaceKind = v; },
   get adminState() { return Game.adminState; },
+  get wasmReady() { return isWasmPhysicsReady(); },
+  get blenderWeaponsLoaded() { return Game.weapons ? (Game.weapons.blenderLoadedCount || 0) : 0; },
   get equippedGrenade() { return Game.armory ? Game.armory.equippedGrenade : 'frag'; },
   get grenadeSkin() { return Game.armory ? Game.armory.grenadeSkin : 'default'; },
   startTeam(botCount = 6, difficulty = 'normal') {

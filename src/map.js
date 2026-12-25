@@ -2,14 +2,25 @@ import * as THREE from 'three';
 import { DE_POLVO_MATS, DE_POLVO_CALLOUTS, DE_POLVO_PRIMS } from './de_polvo_data.js';
 import { MAPS_PACK_DATA } from './maps_pack_data.js';
 import { createWoodCrateModel, createMedkitPickupModel, createAmmoBoxPickupModel } from './props_throwables.js';
-import { _raySolidBoxesDist } from './physics.js';
+import { _raySolidBoxesDist, syncWasmSolidBoxes } from './physics.js';
 
-export const MAP_POOL = ['de_polvo', 'de_helado', 'de_fabrica', 'de_templo'];
+export const MAP_POOL = [
+  'de_polvo', 'de_helado', 'de_fabrica', 'de_templo',
+  'de_neblina', 'de_puerto', 'de_oasis', 'de_bunker',
+  'de_mercado', 'de_estadio', 'de_volcan'
+];
 export const MAP_CATALOG = {
-  de_polvo:   { id: 'de_polvo',   title: 'Polvo',     shortLabel: 'Polvo',     subtitle: 'Ciudad Desértica Táctica',   theme: 'desert' },
-  de_helado:  { id: 'de_helado',  title: 'Estación Polar', shortLabel: 'Polar', subtitle: 'Estación Polar Ártica',      theme: 'arctic' },
-  de_fabrica: { id: 'de_fabrica', title: 'Refinería', shortLabel: 'Refinería', subtitle: 'Refinería Nocturna y Trenes', theme: 'dusk' },
-  de_templo:  { id: 'de_templo',  title: 'Templo',    shortLabel: 'Templo',    subtitle: 'Ruinas Selváticas Mayas',    theme: 'jungle' }
+  de_polvo:   { id: 'de_polvo',   title: 'Polvo',          shortLabel: 'Polvo',     subtitle: 'Ciudad Desértica Táctica',        theme: 'desert' },
+  de_helado:  { id: 'de_helado',  title: 'Estación Polar', shortLabel: 'Polar',     subtitle: 'Estación Polar Ártica',           theme: 'arctic' },
+  de_fabrica: { id: 'de_fabrica', title: 'Refinería',      shortLabel: 'Refinería', subtitle: 'Refinería Nocturna y Trenes',     theme: 'dusk' },
+  de_templo:  { id: 'de_templo',  title: 'Templo',         shortLabel: 'Templo',    subtitle: 'Ruinas Selváticas Mayas',         theme: 'jungle' },
+  de_neblina: { id: 'de_neblina', title: 'Metro',          shortLabel: 'Metro',     subtitle: 'Estación Metro Subterránea',      theme: 'metro' },
+  de_puerto:  { id: 'de_puerto',  title: 'Puerto',         shortLabel: 'Puerto',    subtitle: 'Puerto de Contenedores y Muelles',theme: 'noon' },
+  de_oasis:   { id: 'de_oasis',   title: 'Oasis',          shortLabel: 'Oasis',     subtitle: 'Ciudadela Oasis del Cañón',       theme: 'desert' },
+  de_bunker:  { id: 'de_bunker',  title: 'Búnker',         shortLabel: 'Búnker',    subtitle: 'Silo Nuclear Subterráneo',        theme: 'bunker' },
+  de_mercado: { id: 'de_mercado', title: 'Mercado',        shortLabel: 'Mercado',   subtitle: 'Barrio Nocturno de Luces',        theme: 'neon' },
+  de_estadio: { id: 'de_estadio', title: 'Estadio',        shortLabel: 'Estadio',   subtitle: 'Arena Estadio Táctico',           theme: 'noon' },
+  de_volcan:  { id: 'de_volcan',  title: 'Volcán',         shortLabel: 'Volcán',    subtitle: 'Observatorio Volcánico y Caldera',theme: 'volcano' }
 };
 
 let _sharedMatMap = null;
@@ -449,6 +460,33 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
       emissive_warm:  new THREE.MeshBasicMaterial({ color: 0xffd675 }),
       emissive_cyan:  new THREE.MeshBasicMaterial({ color: 0x47ebff }),
       emissive_fire:  new THREE.MeshBasicMaterial({ color: 0xff701f }),
+      emissive_magenta: new THREE.MeshBasicMaterial({ color: 0xf472b6 }),
+      lava_glow:      new THREE.MeshBasicMaterial({ color: 0xff5a1f }),
+      asphalt_dark:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('asphalt', '#2f3238', '#1e2025') }),
+      basalt_rock:    new THREE.MeshLambertMaterial({ map: makeProceduralTexture('blocks',  '#3a3432', '#262120') }),
+      cobalt_tile:    new THREE.MeshLambertMaterial({ map: makeProceduralTexture('blocks',  '#2a5f9e', '#1a4270') }),
+      concrete_metro: new THREE.MeshLambertMaterial({ map: makeProceduralTexture('panel',   '#7e8691', '#5a626c') }),
+      metro_tile:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('blocks',  '#a7afb8', '#7d8690') }),
+      container_blue: new THREE.MeshLambertMaterial({ map: makeProceduralTexture('corrugated', '#2563a8', '#1a4475') }),
+      container_green:new THREE.MeshLambertMaterial({ map: makeProceduralTexture('corrugated', '#2d7a4f', '#1d5235') }),
+      container_orange:new THREE.MeshLambertMaterial({ map: makeProceduralTexture('corrugated', '#d46b24', '#994916') }),
+      container_red:  new THREE.MeshLambertMaterial({ map: makeProceduralTexture('corrugated', '#b3302c', '#7d1e1c') }),
+      container_yellow:new THREE.MeshLambertMaterial({ map: makeProceduralTexture('corrugated', '#d4a62a', '#997517') }),
+      fabric_blue:    new THREE.MeshLambertMaterial({ map: makeProceduralTexture('wood',    '#3a6ea5', '#284d75') }),
+      fabric_red:     new THREE.MeshLambertMaterial({ map: makeProceduralTexture('wood',    '#b8423a', '#822b25') }),
+      fabric_sand:    new THREE.MeshLambertMaterial({ map: makeProceduralTexture('wood',    '#d4bf96', '#ab966e') }),
+      fabric_yellow:  new THREE.MeshLambertMaterial({ map: makeProceduralTexture('wood',    '#e0b93f', '#a88929') }),
+      field_line:     new THREE.MeshLambertMaterial({ color: 0xf1f5f9 }),
+      stadium_turf:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('plaster', '#327a3e', '#245c2d') }),
+      helipad_h:      new THREE.MeshLambertMaterial({ map: makeProceduralTexture('hazard',  '#e2e8f0', '#334155') }),
+      foliage_palm:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('foliage', '#3b7534', '#264d21') }),
+      wood_palm:      new THREE.MeshLambertMaterial({ map: makeProceduralTexture('wood',    '#7d5d3b', '#573f26') }),
+      metal_olive:    new THREE.MeshLambertMaterial({ map: makeProceduralTexture('metal',   '#525c42', '#39402d') }),
+      road_line:      new THREE.MeshLambertMaterial({ color: 0xeab308 }),
+      sand_desert:    new THREE.MeshLambertMaterial({ map: makeProceduralTexture('sand',    '#d6b884', '#b59660') }),
+      sandstone_tile: new THREE.MeshLambertMaterial({ map: makeProceduralTexture('blocks',  '#cfb07e', '#ab8b59') }),
+      sandstone_warm: new THREE.MeshLambertMaterial({ map: makeProceduralTexture('blocks',  '#d9b682', '#b08b55') }),
+      steel_bright:   new THREE.MeshLambertMaterial({ map: makeProceduralTexture('metal',   '#a8b3bf', '#7c8794') }),
       foliage:        new THREE.MeshLambertMaterial({ map: makeProceduralTexture('foliage', '#4b7c38', '#2d4f20') })
     };
   }
@@ -549,7 +587,7 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
     const isDecal = (matName === 'site_a_decal' || matName === 'site_b_decal');
     const isSign = (matName === 'sign_a' || matName === 'sign_b');
     const isFullUV = isDecal || isSign || matName === 'rug_desert' || matName === 'wood_crate' || matName === 'hazard_stripe';
-    const isLamp = (matName === 'emissive_lamp' || matName === 'emissive_warm' || matName === 'emissive_cyan' || matName === 'emissive_fire');
+    const isLamp = (matName === 'emissive_lamp' || matName === 'emissive_warm' || matName === 'emissive_cyan' || matName === 'emissive_fire' || matName === 'emissive_magenta' || matName === 'lava_glow');
     const isGlass = (matName === 'glass_tint' || matName === 'ice_glow' || matName === 'water_turquoise');
     const castSh = (!isPerim && !isGroundPlane && !isDecal && !isLamp && !isGlass);
 
@@ -571,6 +609,8 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
     vPos.set(px, py, pz);
     m4.compose(vPos, q4, vScl);
     g.applyMatrix4(m4);
+    g.computeBoundingBox();
+    const bb = g.boundingBox;
 
     if (!isFullUV) {
       const tile = (matName === 'wood_door') ? Math.max(1.2, Math.min(2.6, Math.max(sx, sy, sz))) : 3.2;
@@ -579,34 +619,19 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
 
     const bucketKey = `${matName}_${isPerim ? 'p' : 'm'}_${castSh ? 's' : 'n'}`;
     pushGeoToBucket(bucketKey, matName, g, !isPerim && !isLamp && !isGlass, castSh);
-    g.dispose();
 
     // Register radar primitive
     if (isRadar) {
       radarPrims.push({ x: px, z: pz, w: sx, d: sz, h: sy, y: py, m: matName });
     }
 
-    // Register rotated XZ AABB helper
-    let minX, maxX, minZ, maxZ, minY, maxY;
-    if (typeIdx === 2) {
-      const rr = Math.max(sx, sy);
-      const isHorizX = Math.abs(Math.abs(rz) - 1.5708) < 0.35;
-      const isHorizZ = Math.abs(Math.abs(rx) - 1.5708) < 0.35;
-      const hx = isHorizX ? sz * 0.5 : rr;
-      const hy = (isHorizX || isHorizZ) ? rr : sz * 0.5;
-      const hz = isHorizZ ? sz * 0.5 : rr;
-      minX = px - hx; maxX = px + hx;
-      minY = py - hy; maxY = py + hy;
-      minZ = pz - hz; maxZ = pz + hz;
-    } else {
-      const cY = Math.abs(Math.cos(ry)), sY = Math.abs(Math.sin(ry));
-      const hx = (sx * cY + sz * sY) * 0.5;
-      const hz = (sx * sY + sz * cY) * 0.5;
-      const hy = sy * 0.5;
-      minX = px - hx; maxX = px + hx;
-      minY = py - hy; maxY = py + hy;
-      minZ = pz - hz; maxZ = pz + hz;
-    }
+    // Exact world-space AABB from transformed geometry (fixes rotated boxes & cylinders)
+    const minX = bb.min.x, maxX = bb.max.x;
+    const minY = bb.min.y, maxY = bb.max.y;
+    const minZ = bb.min.z, maxZ = bb.max.z;
+    g.dispose();
+
+    const forceSolidDoorOrGlass = (matName === 'wood_door' || matName === 'glass_tint') && minY < 2.2 && maxY > 0.45 && !isPerim && !isGroundPlane;
 
     if (typeIdx === 1 && !isPerim) {
       ramps.push({
@@ -619,8 +644,8 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
       walkableFloors.push({ minX, maxX, minZ, maxZ, topY: maxY, botY: minY });
     }
 
-    // Solid colliders (walls, crates, pillars, vehicles, elevated sides; skip ramps & flat ground planes)
-    if (isCol && typeIdx !== 1 && !isGroundPlane) {
+    // Solid colliders (walls, crates, pillars, vehicles, player-height doors/glass; skip ramps & flat ground planes)
+    if ((isCol || forceSolidDoorOrGlass) && typeIdx !== 1 && !isGroundPlane) {
       solidBoxes.push({
         minX, maxX, minY, maxY, minZ, maxZ,
         isRamp: false,
@@ -629,6 +654,22 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
     }
   }
   baseBoxGeo.dispose();
+
+  // Guaranteed sealed playable bounds + base safety floor + 4 tall invisible perimeter walls
+  const playMinX = packData ? packData.minX : -62.5;
+  const playMaxX = packData ? packData.maxX : 62.5;
+  const playMinZ = packData ? packData.minZ : -61.5;
+  const playMaxZ = packData ? packData.maxZ : 66.2;
+  const playBounds = packData ? packData.bounds : 66.2;
+
+  walkableFloors.push({ minX: playMinX - 2, maxX: playMaxX + 2, minZ: playMinZ - 2, maxZ: playMaxZ + 2, topY: 0, botY: -1 });
+  solidBoxes.push(
+    { minX: playMinX - 4, maxX: playMinX, minY: -6, maxY: 36, minZ: playMinZ - 4, maxZ: playMaxZ + 4, isRamp: false },
+    { minX: playMaxX, maxX: playMaxX + 4, minY: -6, maxY: 36, minZ: playMinZ - 4, maxZ: playMaxZ + 4, isRamp: false },
+    { minX: playMinX - 4, maxX: playMaxX + 4, minY: -6, maxY: 36, minZ: playMinZ - 4, maxZ: playMinZ, isRamp: false },
+    { minX: playMinX - 4, maxX: playMaxX + 4, minY: -6, maxY: 36, minZ: playMaxZ, maxZ: playMaxZ + 4, isRamp: false }
+  );
+  syncWasmSolidBoxes(solidBoxes);
 
   // Create final merged meshes (1 draw call per material bucket!)
   buckets.forEach((b) => {
@@ -830,6 +871,7 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
     walkableFloors.push(wf);
     _insertToGrid(_boxGrid, sb.minX, sb.maxX, sb.minZ, sb.maxZ, sb);
     _insertToGrid(_floorGrid, wf.minX, wf.maxX, wf.minZ, wf.maxZ, wf);
+    syncWasmSolidBoxes(solidBoxes);
     wallMeshes.push(m);
     const dp = { mesh: m, box: sb, floor: wf, kind: 'crate' };
     dynamicProps.push(dp);
@@ -845,6 +887,20 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
     return pk;
   }
 
+  function _removeFromGrid(grid, item) {
+    if (!item) return;
+    const x0 = Math.floor(item.minX / CELL), x1 = Math.floor(item.maxX / CELL);
+    const z0 = Math.floor(item.minZ / CELL), z1 = Math.floor(item.maxZ / CELL);
+    for (let gx = x0; gx <= x1; gx++) {
+      for (let gz = z0; gz <= z1; gz++) {
+        const arr = grid.get(_cellKey(gx, gz));
+        if (!arr) continue;
+        const idx = arr.indexOf(item);
+        if (idx >= 0) arr.splice(idx, 1);
+      }
+    }
+  }
+
   function clearDynamicProps() {
     for (let i = dynamicProps.length - 1; i >= 0; i--) {
       const dp = dynamicProps[i];
@@ -852,10 +908,12 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
       if (dp.box) {
         const idx = solidBoxes.indexOf(dp.box);
         if (idx >= 0) solidBoxes.splice(idx, 1);
+        _removeFromGrid(_boxGrid, dp.box);
       }
       if (dp.floor) {
         const idx = walkableFloors.indexOf(dp.floor);
         if (idx >= 0) walkableFloors.splice(idx, 1);
+        _removeFromGrid(_floorGrid, dp.floor);
       }
       if (dp.kind === 'crate' && dp.mesh) {
         const wi = wallMeshes.indexOf(dp.mesh);
@@ -867,6 +925,7 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
       }
     }
     dynamicProps.length = 0;
+    syncWasmSolidBoxes(solidBoxes);
   }
 
   // 5. Spawns y Waypoints del mapa activo
@@ -900,7 +959,7 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
       mkSpawn(5.5,  -57.0, Math.PI),
       mkSpawn(-8.0,  64.2, 0),
       mkSpawn(8.0,   64.2, 0),
-      mkSpawn(50.0, -42.0, 0),
+      mkSpawn(47.0, -43.0, 0),
       mkSpawn(-48.0,-42.0, 0),
       mkSpawn(44.0,  19.0, 0),
       mkSpawn(-47.0, 12.0, 0),
@@ -1227,11 +1286,11 @@ export function createMilitaryMap(scene, world, renderer, physMat, touchFlag, ma
     pickups,
     medkits: pickups.filter((p) => p.type === 'medkit'),
     navGraph,
-    bounds: packData ? packData.bounds : 66.5,
-    minX: packData ? packData.minX : -66.5,
-    maxX: packData ? packData.maxX : 66.5,
-    minZ: packData ? packData.minZ : -66.5,
-    maxZ: packData ? packData.maxZ : 67.8,
+    bounds: playBounds,
+    minX: playMinX,
+    maxX: playMaxX,
+    minZ: playMinZ,
+    maxZ: playMaxZ,
     safeZonesActive: false,
     safeZones: null,
     allySpawns,

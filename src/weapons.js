@@ -3,6 +3,7 @@ import { isTouchDevice } from './config.js';
 import { NANO_BANANA_TEXTURES, WEAPON_SKINS } from './textures.js';
 import { createThrowableModel } from './props_throwables.js';
 import { WEAPON_DEFAULT_OPTICS, getOpticMeta, buildTacticalOptic } from './optics.js';
+import { loadBlenderWeaponRig } from './weapon_meshes_loader.js';
 
 // ============================================================================
 // MODULO 9: ARMAS 3D MILITARES TACTICAS + MANOS ENGUANTADAS + ANIMACIONES
@@ -360,6 +361,8 @@ export class WeaponSystem {
       this.ammo.push(WEAPON_SPECS[i].magSize);
       this.reserve.push(WEAPON_SPECS[i].reserve);
     }
+    this.blenderLoadedCount = 0;
+    this._upgradeToBlenderWeapons();
 
     // Estado de armas y animaciones
     this._baseMatProps = {
@@ -1070,6 +1073,69 @@ export class WeaponSystem {
       }
       uv.needsUpdate = true;
     });
+  }
+
+  _upgradeToBlenderWeapons() {
+    const m = this.mats;
+    for (let i = 0; i < WEAPON_SPECS.length; i++) {
+      const idx = i;
+      const isTanWeapon = (idx === 4 || idx === 8);
+      const liveMats = {
+        receiver: m.steel,
+        polymer: isTanWeapon ? m.sand : m.olive,
+        gunmetal: m.bolt,
+        darkMetal: m.steelDark,
+        rubber: m.grip,
+        brass: m.brass,
+        accent: m.accent,
+        lens: m.lensGlass,
+        emissive: m.fiberRed
+      };
+      loadBlenderWeaponRig(idx, liveMats).then((rig) => {
+        if (!rig || !rig.root) return;
+        const p = this._parts[idx];
+        const gunPivot = p && p.gunPivot;
+        if (!gunPivot) return;
+        const ejectPort = this._ejectPorts[idx];
+        const scl = this._gunScales[idx] || 1.0;
+
+        // Remove procedural children (keep ejectPort!)
+        for (let k = gunPivot.children.length - 1; k >= 0; k--) {
+          const ch = gunPivot.children[k];
+          if (ch === ejectPort) continue;
+          gunPivot.remove(ch);
+        }
+
+        gunPivot.add(rig.root);
+        p.bolt = rig.bolt || null;
+        p.boltBaseZ = p.bolt ? p.bolt.position.z : 0;
+        p.boltHandle = null;
+        p.chargeHandle = null;
+        p.chargeBaseZ = 0;
+        p.topCover = null;
+        p.mag = rig.mag || null;
+        if (p.mag) p.magBasePos.copy(p.mag.position);
+        p.pump = rig.pump || null;
+        p.pumpBaseZ = p.pump ? p.pump.position.z : 0;
+        p.opticBridgeMount = null;
+        p.opticBridgeFrame = null;
+        p.opticMount = rig.opticMount;
+        p.opticMountY = rig.opticMount ? rig.opticMount.position.y : 0.08;
+        p.activeOpticGroup = null;
+        p.isBlenderRig = true;
+
+        if (rig.ejectPos && ejectPort) {
+          ejectPort.position.set(rig.ejectPos.x, rig.ejectPos.y, rig.ejectPos.z);
+        }
+        if (rig.muzzlePos && this.muzzles[idx]) {
+          this.muzzles[idx].position.set(-rig.muzzlePos.x * scl, rig.muzzlePos.y * scl, -rig.muzzlePos.z * scl);
+        }
+        if (this.equippedOptics[idx]) {
+          this.setWeaponOptic(idx, this.equippedOptics[idx]);
+        }
+        this.blenderLoadedCount += 1;
+      }).catch(() => { /* keep procedural fallback */ });
+    }
   }
 
   _buildModel(idx) {

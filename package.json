@@ -1,0 +1,19 @@
+{
+  "name": "antigravity",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "build:ts": "tsc -p tsconfig.json",
+    "build:rust": "cargo build --manifest-path rust/vf-physics/Cargo.toml --target wasm32-unknown-unknown --release && mkdir -p src/wasm && cp rust/vf-physics/target/wasm32-unknown-unknown/release/vf_physics.wasm src/wasm/vf_physics.wasm",
+    "build": "npm run build:rust && npm run build:ts"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "devDependencies": {
+    "typescript": "^7.1.2"
+  }
+}

@@ -219,15 +219,22 @@ export class MatchManager {
     if (isGrenade) this.grenadeKills += 1;
     if (this.mode !== 'tdm') this.scoreBlue += 1;
 
-    const reward = isHead ? 75 : 50;
-    this.coinsEarned += reward;
-    if (this.game.armory) this.game.armory.addCoins(reward);
+    const isAdmin = this.mode === 'admin';
+    const reward = isAdmin ? 0 : (isHead ? 75 : 50);
+    if (reward > 0) {
+      this.coinsEarned += reward;
+      if (this.game.armory) this.game.armory.addCoins(reward);
+    }
 
     if (this.game.hud) {
       this.game.hud.showHitmarker('kill');
       this.game.hud.pushKillFeed('Tú', victimName, weaponName, isHead);
       this.game.hud.showKillstreakBanner(this.streak);
-      this.game.hud.showToast(`+${reward} MONEDAS${isHead ? ' (HEADSHOT)' : ''}`, false, 1.5);
+      if (reward > 0) {
+        this.game.hud.showToast(`+${reward} MONEDAS${isHead ? ' (HEADSHOT)' : ''}`, false, 1.5);
+      } else {
+        this.game.hud.showToast(`BAJA PRÁCTICA${isHead ? ' (HEADSHOT)' : ''}`, false, 1.2);
+      }
     }
 
     if (this.mode !== 'waves' && this.mode !== 'tdm' && this.scoreBlue >= this.targetScore) {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { resolveSolidCollisions, _raySolidBoxesDist } from './physics.js';
+import { resolveSolidCollisions, _raySolidBoxesDist, _rayWalkWidthClear } from './physics.js';
 
 // ----------------------------------------------------------------------------
 // SHARED BOT / TACTICAL SOLDIER ASSETS (from soldados_tacticos_3d.zip, cached)
@@ -1737,23 +1737,7 @@ export class Bot {
   _hasClearWalkPath(tx, tz, targetY = null) {
     const gy = this.groundY || 0;
     if (targetY !== null && Math.abs(targetY - gy) > 0.85) return false;
-    const dx = tx - this.pos.x, dz = tz - this.pos.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist < 0.25) return true;
-    const inv = 1 / dist;
-    const nx = dx * inv, nz = dz * inv;
-    const px = -nz, pz = nx;
-    const rayY = gy + 0.65;
-    const maxD = dist - 0.32;
-    if (maxD <= 0.05) return true;
-    const _m = this.game.map;
-    const _nb = _m.getNearbySolidBoxes
-      ? _m.getNearbySolidBoxes((this.pos.x + tx) * 0.5, (this.pos.z + tz) * 0.5, dist * 0.5 + 1.5, this._nearbyBoxes)
-      : _m.solidBoxes;
-    if (_raySolidBoxesDist(this.pos.x, rayY, this.pos.z, nx, 0, nz, maxD, _nb) < maxD) return false;
-    if (_raySolidBoxesDist(this.pos.x + px * 0.42, rayY, this.pos.z + pz * 0.42, nx, 0, nz, maxD, _nb) < maxD) return false;
-    if (_raySolidBoxesDist(this.pos.x - px * 0.42, rayY, this.pos.z - pz * 0.42, nx, 0, nz, maxD, _nb) < maxD) return false;
-    return true;
+    return _rayWalkWidthClear(this.pos.x, gy, this.pos.z, tx, tz, this.game.map.solidBoxes, 0.42);
   }
 
   _findTarget() {
@@ -2467,7 +2451,10 @@ export class Bot {
     const _m = this.game.map;
     const _nb = _m.getNearbySolidBoxes ? _m.getNearbySolidBoxes(this.pos.x, this.pos.z, 2.2, this._nearbyBoxes) : _m.solidBoxes;
     const _gateBoxes = (_m.getBlockedGateBoxes) ? _m.getBlockedGateBoxes(this.team === 'ally' ? 'blue' : 'red', this.inOwnSafeZone) : null;
-    resolveSolidCollisions(this._bodyProxy, this.radius, this.halfHeight, _nb, _m.bounds, _gateBoxes, 0.72);
+    const _clampRect = (Number.isFinite(_m.minX) && Number.isFinite(_m.maxX) && Number.isFinite(_m.minZ) && Number.isFinite(_m.maxZ))
+      ? { minX: _m.minX, maxX: _m.maxX, minZ: _m.minZ, maxZ: _m.maxZ }
+      : null;
+    resolveSolidCollisions(this._bodyProxy, this.radius, this.halfHeight, _nb, _m.bounds, _gateBoxes, 0.72, _clampRect);
     if (_m.getGroundHeight) {
       const _tgy = _m.getGroundHeight(this.pos.x, this.pos.z, this.groundY);
       if (_tgy > this.groundY) this.groundY = Math.min(_tgy, this.groundY + dt * 10.5);
