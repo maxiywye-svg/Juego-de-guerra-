@@ -21,19 +21,34 @@ if (!isMobileOrTabletDevice()) {
 }
 
 const canvas = document.getElementById('game-canvas');
+const _lowEndHint = Boolean(
+  (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+  (navigator.deviceMemory && navigator.deviceMemory <= 3) ||
+  Math.min(window.screen.width || 999, window.screen.height || 999) <= 390
+);
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: true,
+  antialias: !_lowEndHint,
   powerPreference: 'high-performance',
-  precision: 'highp',
+  precision: _lowEndHint ? 'mediump' : 'highp',
   alpha: false,
   stencil: false,
   depth: true
 });
+let _lowGpu = false;
+try {
+  const gl = renderer.getContext();
+  const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+  if (dbg) {
+    const gpuStr = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+    _lowGpu = /Mali-4|Mali-T|Mali-G5|Adreno.*(3|4|50|51|610)|PowerVR|SwiftShader|llvmpipe/i.test(gpuStr);
+  }
+} catch (_) { /* ignore */ }
+window.__VF_LOW_END__ = Boolean(_lowEndHint || _lowGpu);
 const scene = new THREE.Scene();
 const vpW = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
 const vpH = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-const camera = new THREE.PerspectiveCamera(75, vpW / Math.max(1, vpH), 0.04, 420);
+const camera = new THREE.PerspectiveCamera(75, vpW / Math.max(1, vpH), 0.04, 210);
 scene.add(camera);
 
 // ============================================================================
@@ -126,6 +141,23 @@ const Game = {
 
   applyGraphicsQuality(level) {
     this.gfx.setQuality(level);
+    const preset = GraphicsManager.PRESETS[this.gfx.quality] || GraphicsManager.PRESETS.medium;
+    const dynLights = preset.dynamicLights !== false;
+    if (this.weapons && typeof this.weapons.setDynamicLights === 'function') {
+      this.weapons.setDynamicLights(dynLights);
+    }
+    if (this.vfx && typeof this.vfx.setDynamicLights === 'function') {
+      this.vfx.setDynamicLights(dynLights);
+    }
+    if (this.map && typeof this.map.setLowMode === 'function') {
+      this.map.setLowMode(this.gfx.quality === 'low');
+    }
+  },
+
+  setAutoFps(enabled) {
+    if (this.gfx && typeof this.gfx.setAutoFps === 'function') {
+      this.gfx.setAutoFps(enabled);
+    }
   },
 
   openArmoryGrenadePreview(type = 'frag', skinId = 'default') {
@@ -773,6 +805,25 @@ window.__VF_GAME__ = {
       state: a.ctx ? a.ctx.state : 'uninit'
     } : null;
   },
+  get perfState() {
+    let pointLights = 0;
+    scene.traverse((o) => { if (o.isPointLight) pointLights++; });
+    return {
+      version: VF_APP_VERSION,
+      lowEnd: Boolean(window.__VF_LOW_END__),
+      quality: Game.gfx.quality,
+      autoFps: Boolean(Game.gfx.autoFps),
+      drsScale: Game.gfx._drsScale,
+      dpr: +renderer.getPixelRatio().toFixed(3),
+      drawCalls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      shadowsEnabled: Boolean(renderer.shadowMap.enabled),
+      shadowAutoUpdate: Boolean(renderer.shadowMap.autoUpdate),
+      shadowInterval: Game.gfx.shadowInterval,
+      hasEnvMap: Boolean(scene.environment),
+      pointLights
+    };
+  },
   testShotAudio(weaponId = 'VX-47', isBot = false) {
     if (Game.audio && Game.audio.playShot) {
       Game.audio.playShot(weaponId, isBot, isBot ? { x: 18, y: 1.5, z: -40 } : null);
@@ -787,13 +838,15 @@ Game.ui.runLoadingSequence(() => {
   Game.audio.playBootChime();
 });
 
-// Main 60+ FPS render loop
+// Main 60+ FPS render loop (con DRS y 30 FPS en menu inactivo para ahorrar bateria)
 let lastTime = performance.now();
 let menuOrbit = 0;
+let _menuFrame = 0;
 
 function animate(now) {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
+  const rawMs = now - lastTime;
+  const dt = Math.min(0.05, Math.max(0.001, rawMs * 0.001));
   lastTime = now;
   const elapsed = now * 0.001;
   Game.elapsedTime = elapsed;
@@ -808,10 +861,16 @@ function animate(now) {
     return;
   }
 
-  Game.gfx.update(dt, elapsed);
-
   const st = Game.match.state;
   const isActiveMatch = (st === 'playing' || st === 'countdown' || st === 'loadout' || st === 'round_end');
+
+  if (!isActiveMatch) {
+    _menuFrame++;
+    if (_menuFrame % 2 === 1) return;
+  }
+
+  Game.gfx.trackFrameTime(rawMs, isActiveMatch);
+  Game.gfx.update(dt, elapsed);
 
   if (isActiveMatch) {
     Game.match.update(dt);

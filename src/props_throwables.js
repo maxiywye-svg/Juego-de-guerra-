@@ -96,22 +96,98 @@ function _ptMergeGeos(geos) {
   return merged;
 }
 
-// Merge direct mesh children of `container` grouped by material (skipping `skipSet` or nested Groups)
+// Merge direct mesh children of `container` grouped by material + vertex-color batching
+let _ptVcMat = null;
 function _mergeDirectMeshesByMaterial(container, skipSet = null) {
   const buckets = new Map();
+  const vcMeshes = [];
   const toRemove = [];
   for (let i = 0; i < container.children.length; i++) {
     const ch = container.children[i];
     if (!ch.isMesh) continue;
     if (skipSet && skipSet.has(ch)) continue;
     if (ch.userData && ch.userData.noMerge) continue;
-    if (!buckets.has(ch.material)) buckets.set(ch.material, []);
-    buckets.get(ch.material).push(ch);
+    const mat = ch.material;
+    const isSolidVc = Boolean(
+      mat && !mat.map && !mat.transparent &&
+      (!mat.emissive || mat.emissive.getHex() === 0) &&
+      (mat.isMeshStandardMaterial || mat.isMeshLambertMaterial) &&
+      mat.color
+    );
+    if (isSolidVc) {
+      vcMeshes.push(ch);
+    } else {
+      if (!buckets.has(mat)) buckets.set(mat, []);
+      buckets.get(mat).push(ch);
+    }
     toRemove.push(ch);
   }
   if (toRemove.length <= 1) return;
 
   const localMat = new THREE.Matrix4();
+  if (vcMeshes.length >= 2) {
+    if (!_ptVcMat) _ptVcMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    let totalVerts = 0;
+    const geos = [];
+    const cols = [];
+    for (let i = 0; i < vcMeshes.length; i++) {
+      const m = vcMeshes[i];
+      m.updateMatrix();
+      localMat.copy(m.matrix);
+      const src = m.geometry;
+      if (!src || !src.attributes || !src.attributes.position) continue;
+      const g = src.index ? src.toNonIndexed() : src.clone();
+      g.applyMatrix4(localMat);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      const cnt = g.attributes.position.count;
+      if (!g.attributes.uv) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(cnt * 2), 2));
+      }
+      totalVerts += cnt;
+      geos.push(g);
+      cols.push(m.material.color);
+    }
+    if (totalVerts > 0) {
+      const posOut = new Float32Array(totalVerts * 3);
+      const normOut = new Float32Array(totalVerts * 3);
+      const uvOut = new Float32Array(totalVerts * 2);
+      const colOut = new Float32Array(totalVerts * 3);
+      let off3 = 0, off2 = 0;
+      for (let i = 0; i < geos.length; i++) {
+        const g = geos[i];
+        const p = g.attributes.position.array;
+        const n = g.attributes.normal.array;
+        const u = g.attributes.uv.array;
+        posOut.set(p, off3);
+        normOut.set(n, off3);
+        uvOut.set(u, off2);
+        const c = cols[i];
+        const r = c.r, gr = c.g, b = c.b;
+        const end = off3 + p.length;
+        for (let k = off3; k < end; k += 3) {
+          colOut[k] = r;
+          colOut[k + 1] = gr;
+          colOut[k + 2] = b;
+        }
+        off3 = end;
+        off2 += u.length;
+        g.dispose();
+      }
+      const merged = new THREE.BufferGeometry();
+      merged.setAttribute('position', new THREE.BufferAttribute(posOut, 3));
+      merged.setAttribute('normal', new THREE.BufferAttribute(normOut, 3));
+      merged.setAttribute('uv', new THREE.BufferAttribute(uvOut, 2));
+      merged.setAttribute('color', new THREE.BufferAttribute(colOut, 3));
+      merged.computeBoundingSphere();
+
+      const out = new THREE.Mesh(merged, _ptVcMat);
+      out.renderOrder = vcMeshes[0].renderOrder || 0;
+      out.userData._ptMerged = true;
+      for (let i = 0; i < vcMeshes.length; i++) container.remove(vcMeshes[i]);
+      container.add(out);
+    }
+  }
+
   buckets.forEach((meshes, mat) => {
     if (meshes.length <= 1) return;
     const geos = [];
@@ -133,7 +209,6 @@ function _mergeDirectMeshesByMaterial(container, skipSet = null) {
     out.userData._ptMerged = true;
     for (let i = 0; i < meshes.length; i++) {
       container.remove(meshes[i]);
-      // Dispose only per-instance geometries? Avoid disposing shared template geos.
     }
     container.add(out);
   });

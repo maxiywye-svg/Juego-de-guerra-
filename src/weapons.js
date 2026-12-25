@@ -305,7 +305,8 @@ class WeaponSystem {
     this.root.add(this.pivot);
     this.camera.add(this.root);
 
-    // Luz dinamica de fogonazo de corto alcance (siempre en escena para evitar stalls de shader)
+    // Luz dinamica de fogonazo de corto alcance (se desacopla en Gama Baja para 0 PointLights)
+    this._useMuzzleLight = true;
     this.muzzleLight = new THREE.PointLight(0xffb85c, 0, 7.5, 2);
     this.muzzleLight.position.set(0, 0.05, -0.7);
     this.pivot.add(this.muzzleLight);
@@ -2369,6 +2370,17 @@ class WeaponSystem {
     this.switchSlot(nextSlot);
   }
 
+  setDynamicLights(enabled) {
+    this._useMuzzleLight = Boolean(enabled);
+    if (!this.muzzleLight) return;
+    if (this._useMuzzleLight) {
+      if (this.muzzleLight.parent !== this.pivot) this.pivot.add(this.muzzleLight);
+    } else {
+      this.muzzleLight.intensity = 0;
+      if (this.muzzleLight.parent) this.muzzleLight.parent.remove(this.muzzleLight);
+    }
+  }
+
   addAmmo(fraction = 0.5) {
     let added = 0;
     for (const i of this.loadout) {
@@ -2504,8 +2516,10 @@ class WeaponSystem {
     mz.rotation.z = Math.random() * Math.PI * 2;
     const ms = 0.88 + Math.random() * 0.36;
     mz.scale.set(ms, ms, ms);
-    this.muzzleLight.position.set(mz.position.x, mz.position.y, mz.position.z - 0.08);
-    this.muzzleLight.intensity = sp.id === 'SR-90' ? 5.2 : (sp.id === 'M8-Breacher' ? 4.6 : 3.1);
+    if (this._useMuzzleLight && this.muzzleLight) {
+      this.muzzleLight.position.set(mz.position.x, mz.position.y, mz.position.z - 0.08);
+      this.muzzleLight.intensity = sp.id === 'SR-90' ? 5.2 : (sp.id === 'M8-Breacher' ? 4.6 : 3.1);
+    }
 
     // Humo de polvora en boca de canon + calentamiento para estela post-disparo
     if (this.game && this.game.vfx && typeof this.game.vfx.spawnMuzzleSmoke === 'function') {
@@ -2646,10 +2660,12 @@ class WeaponSystem {
     // Apagado del fogonazo y luz
     if (this.muzzleTimer > 0) {
       this.muzzleTimer -= dt;
-      this.muzzleLight.intensity *= Math.exp(-30 * dt);
+      if (this._useMuzzleLight && this.muzzleLight) {
+        this.muzzleLight.intensity *= Math.exp(-30 * dt);
+      }
       if (this.muzzleTimer <= 0) {
         this.muzzles[this.activeIdx].visible = false;
-        this.muzzleLight.intensity = 0;
+        if (this.muzzleLight) this.muzzleLight.intensity = 0;
       }
     }
 

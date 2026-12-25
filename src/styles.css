@@ -440,13 +440,11 @@ button, input, select, textarea {
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
   padding: clamp(18px, 3.2vw, 28px);
-  background: var(--vf-panel-bg);
+  background: rgba(17, 22, 16, 0.94);
   border: 1px solid var(--vf-border);
   border-top: 3px solid var(--vf-amber-500);
   border-radius: 10px;
   box-shadow: 0 20px 56px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(243, 236, 218, 0.08);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 
 .panel-card-wide {
@@ -2880,8 +2878,7 @@ input[type="range"] {
   flex-direction: column;
   border-radius: 10px;
   border: 1.5px solid rgba(56, 189, 248, 0.65);
-  background: rgba(11, 18, 24, 0.94);
-  backdrop-filter: blur(8px);
+  background: rgba(11, 18, 24, 0.96);
   color: #e2e8f0;
   pointer-events: auto;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62);

@@ -16,6 +16,7 @@ const VF_DEFAULT_SETTINGS = Object.freeze({
   showFps: true,
   invertY: false,
   aimAssist: 'max',
+  autoFps: true,
   crosshair: 'tactical',
   sensitivity: 1.0
 });
@@ -1267,6 +1268,9 @@ class HUDManager {
     this._streakTimer = 0;
     this._toastTimer = 0;
     this._sbTimer = 0;
+    this._hudCache = {};
+    this._radarBase = null;
+    this._radarBaseMap = null;
   }
 
   setVisible(vis) {
@@ -1492,58 +1496,80 @@ class HUDManager {
     const weapons = this.game.weapons;
     const match = this.game.match;
 
+    const hc = this._hudCache;
+
     if (player) {
       const hpInt = Math.ceil(player.hp);
       const isLow = hpInt <= 30;
-      if (this.hpValEl) {
+      if (this.hpValEl && hc.hpInt !== hpInt) {
+        hc.hpInt = hpInt;
         this.hpValEl.textContent = String(hpInt);
-        this.hpValEl.classList.toggle('is-low', isLow);
+        if (hc.hpLow !== isLow) {
+          hc.hpLow = isLow;
+          this.hpValEl.classList.toggle('is-low', isLow);
+        }
       }
       if (this.hpFillEl) {
-        this.hpFillEl.style.transform = `scaleX(${vfClamp(player.hp / player.maxHp, 0, 1)})`;
-        this.hpFillEl.classList.toggle('is-low', isLow);
+        const hpRatio = Math.round(vfClamp(player.hp / player.maxHp, 0, 1) * 200) / 200;
+        if (hc.hpRatio !== hpRatio) {
+          hc.hpRatio = hpRatio;
+          this.hpFillEl.style.transform = `scaleX(${hpRatio})`;
+        }
+        if (hc.hpFillLow !== isLow) {
+          hc.hpFillLow = isLow;
+          this.hpFillEl.classList.toggle('is-low', isLow);
+        }
       }
       if (this.stanceEl) {
-        this.stanceEl.textContent = player.isSliding ? 'DESLIZANDO' : (player.isCrouching ? 'AGACHADO' : 'DE PIE');
+        const stTxt = player.isSliding ? 'DESLIZANDO' : (player.isCrouching ? 'AGACHADO' : 'DE PIE');
+        if (hc.stTxt !== stTxt) { hc.stTxt = stTxt; this.stanceEl.textContent = stTxt; }
       }
       if (this.regenNoteEl) {
-        this.regenNoteEl.hidden = !player.isRegenerating;
+        const hideRegen = !player.isRegenerating;
+        if (hc.hideRegen !== hideRegen) { hc.hideRegen = hideRegen; this.regenNoteEl.hidden = hideRegen; }
       }
       if (this.grenadeCountEl) {
         const inf = Boolean(this.game.adminState && this.game.adminState.infiniteAmmo);
-        this.grenadeCountEl.textContent = inf ? '∞' : String(player.grenades);
+        const gTxt = inf ? '∞' : String(player.grenades);
+        if (hc.gTxt !== gTxt) { hc.gTxt = gTxt; this.grenadeCountEl.textContent = gTxt; }
       }
       if (this.game.armory && this.grenadeTypeEl) {
         const gt = this.game.armory.equippedGrenade;
         const gs = this.game.armory.grenadeSkin;
-        this.grenadeTypeEl.textContent = gt === 'smoke' ? 'HUMO' : (gt === 'molotov' ? 'MOLOTOV' : (gs === 'navidad' ? 'FRAG NAV' : 'FRAG'));
-        if (this.touchGrenadeBtn) {
-          this.touchGrenadeBtn.classList.toggle('is-smoke', gt === 'smoke');
-          this.touchGrenadeBtn.classList.toggle('is-molotov', gt === 'molotov');
-          this.touchGrenadeBtn.classList.toggle('is-xmas', gt === 'frag' && gs === 'navidad');
+        const gKey = gt + '|' + gs;
+        if (hc.gKey !== gKey) {
+          hc.gKey = gKey;
+          this.grenadeTypeEl.textContent = gt === 'smoke' ? 'HUMO' : (gt === 'molotov' ? 'MOLOTOV' : (gs === 'navidad' ? 'FRAG NAV' : 'FRAG'));
+          if (this.touchGrenadeBtn) {
+            this.touchGrenadeBtn.classList.toggle('is-smoke', gt === 'smoke');
+            this.touchGrenadeBtn.classList.toggle('is-molotov', gt === 'molotov');
+            this.touchGrenadeBtn.classList.toggle('is-xmas', gt === 'frag' && gs === 'navidad');
+          }
         }
       }
       if (this.smokeVeilEl && this.game.grenades && typeof this.game.grenades.isPointInSmoke === 'function' && this.game.camera) {
         const cp = this.game.camera.position;
-        const inSmoke = this.game.grenades.isPointInSmoke(cp.x, cp.y, cp.z);
-        this.smokeVeilEl.hidden = !inSmoke;
+        const hideSmoke = !this.game.grenades.isPointInSmoke(cp.x, cp.y, cp.z);
+        if (hc.hideSmoke !== hideSmoke) { hc.hideSmoke = hideSmoke; this.smokeVeilEl.hidden = hideSmoke; }
       }
     }
 
     if (weapons) {
-      const idx = Number(weapons.activeIdx ?? weapons.currentIdx ?? 0);
       const spec = weapons.spec || (weapons.currentWeapon && weapons.currentWeapon.spec) || null;
       const wName = (spec && (spec.id || spec.name)) || 'VX-47';
       const curAmmo = weapons.currentAmmo ?? (weapons.currentWeapon && weapons.currentWeapon.ammo) ?? 0;
       const curRes = weapons.currentReserve ?? (weapons.currentWeapon && weapons.currentWeapon.reserve) ?? 0;
-      if (this.weaponNameEl) this.weaponNameEl.textContent = wName;
+      if (this.weaponNameEl && hc.wName !== wName) { hc.wName = wName; this.weaponNameEl.textContent = wName; }
       if (this.ammoCurEl) {
-        this.ammoCurEl.textContent = String(curAmmo);
+        if (hc.curAmmo !== curAmmo) { hc.curAmmo = curAmmo; this.ammoCurEl.textContent = String(curAmmo); }
         const lowMag = spec ? curAmmo <= Math.ceil((spec.magSize || 10) * 0.25) : curAmmo <= 5;
-        this.ammoCurEl.classList.toggle('is-low', lowMag);
+        if (hc.lowMag !== lowMag) { hc.lowMag = lowMag; this.ammoCurEl.classList.toggle('is-low', lowMag); }
       }
-      if (this.ammoResEl) this.ammoResEl.textContent = `/ ${curRes}`;
-      if (this.reloadHintEl) this.reloadHintEl.hidden = !weapons.reloading;
+      if (this.ammoResEl && hc.curRes !== curRes) { hc.curRes = curRes; this.ammoResEl.textContent = `/ ${curRes}`; }
+      if (this.reloadHintEl) {
+        const hideRel = !weapons.reloading;
+        if (hc.hideRel !== hideRel) { hc.hideRel = hideRel; this.reloadHintEl.hidden = hideRel; }
+      }
       // Tactical Optic Scope Overlay (ACOG, LPVO, ATACR, Combo 3x, Thermal IR, NVG, XM157)
       const opticMeta = (weapons.getActiveOpticMeta && weapons.getActiveOpticMeta()) || null;
       const usesOverlay = Boolean((opticMeta && opticMeta.useOverlay) || (spec && spec.hasScopeOverlay));
@@ -1553,7 +1579,8 @@ class HUDManager {
         usesOverlay && adsNow > 0.72
       );
       if (this.scopeEl) {
-        this.scopeEl.hidden = !showScope;
+        const hideScope = !showScope;
+        if (hc.hideScope !== hideScope) { hc.hideScope = hideScope; this.scopeEl.hidden = hideScope; }
         if (showScope && opticMeta) {
           const tint = opticMeta.scopeTint || 'clear';
           if (this._lastScopeTint !== tint) {
@@ -1562,7 +1589,8 @@ class HUDManager {
             this._lastScopeTint = tint;
           }
           const lbl = vfEl('scope-label');
-          if (lbl) lbl.textContent = `${opticMeta.name.toUpperCase()} · ${opticMeta.mag}`;
+          const lblTxt = `${opticMeta.name.toUpperCase()} · ${opticMeta.mag}`;
+          if (lbl && hc.scopeLbl !== lblTxt) { hc.scopeLbl = lblTxt; lbl.textContent = lblTxt; }
           const rngEl = vfEl('scope-range');
           let liveRange = this._lastScopeRange || 0;
           if (opticMeta.id === 'xm157' || opticMeta.id === 'thermal') {
@@ -1574,10 +1602,12 @@ class HUDManager {
               this._lastScopeId = ''; // trigger redraw with live range
             }
             if (rngEl) {
-              rngEl.hidden = false;
-              rngEl.textContent = liveRange > 0 ? `${liveRange}m` : '--m';
+              if (hc.hideRng !== false) { hc.hideRng = false; rngEl.hidden = false; }
+              const rTxt = liveRange > 0 ? `${liveRange}m` : '--m';
+              if (hc.rTxt !== rTxt) { hc.rTxt = rTxt; rngEl.textContent = rTxt; }
             }
-          } else if (rngEl) {
+          } else if (rngEl && hc.hideRng !== true) {
+            hc.hideRng = true;
             rngEl.hidden = true;
           }
           if (this._lastScopeId !== opticMeta.id) {
@@ -1595,23 +1625,32 @@ class HUDManager {
         }
       }
       if (this.crosshairEl) {
-        this.crosshairEl.style.opacity = (showScope || adsNow > 0.62) ? '0' : '1';
-        this.crosshairEl.classList.toggle('aa-locked', Boolean(player && player._aaActive && player.alive));
+        const chOp = (showScope || adsNow > 0.62) ? '0' : '1';
+        if (hc.chOp !== chOp) { hc.chOp = chOp; this.crosshairEl.style.opacity = chOp; }
+        const aaLock = Boolean(player && player._aaActive && player.alive);
+        if (hc.aaLock !== aaLock) { hc.aaLock = aaLock; this.crosshairEl.classList.toggle('aa-locked', aaLock); }
       }
       const activeSlot = Number(weapons.loadoutSlot ?? 0);
-      for (const el of this.slotEls) {
-        el.classList.toggle('is-active', Number(el.dataset.slot) === activeSlot);
+      if (hc.activeSlot !== activeSlot) {
+        hc.activeSlot = activeSlot;
+        for (const el of this.slotEls) {
+          el.classList.toggle('is-active', Number(el.dataset.slot) === activeSlot);
+        }
       }
     }
 
     if (match) {
       const isAdmin = match.mode === 'admin';
-      if (this.scoreBlueEl) this.scoreBlueEl.textContent = String(match.scoreBlue);
-      if (this.scoreRedEl) this.scoreRedEl.textContent = String(match.scoreRed);
-      if (this.timerEl) this.timerEl.textContent = isAdmin ? '∞' : vfFormatTime(match.timeLeft);
+      if (this.scoreBlueEl && hc.sb !== match.scoreBlue) { hc.sb = match.scoreBlue; this.scoreBlueEl.textContent = String(match.scoreBlue); }
+      if (this.scoreRedEl && hc.sr !== match.scoreRed) { hc.sr = match.scoreRed; this.scoreRedEl.textContent = String(match.scoreRed); }
+      if (this.timerEl) {
+        const tTxt = isAdmin ? '∞' : vfFormatTime(match.timeLeft);
+        if (hc.tTxt !== tTxt) { hc.tTxt = tTxt; this.timerEl.textContent = tTxt; }
+      }
       if (this.modeTagEl) {
+        let mTxt;
         if (isAdmin) {
-          this.modeTagEl.textContent = 'ADMIN';
+          mTxt = 'ADMIN';
         } else if (match.mode === 'tdm') {
           let bAlive = (player && player.alive) ? 1 : 0, rAlive = 0;
           const bList = Array.isArray(this.game.bots) ? this.game.bots : [];
@@ -1620,18 +1659,21 @@ class HUDManager {
             if (bList[i].team === 'ally') bAlive++;
             else rAlive++;
           }
-          this.modeTagEl.textContent = `R${match.round || 1} · ${bAlive}v${rAlive}`;
+          mTxt = `R${match.round || 1} · ${bAlive}v${rAlive}`;
         } else {
-          this.modeTagEl.textContent = match.mode === 'waves' ? `OLEADA ${match.wave}` : match.mode.toUpperCase();
+          mTxt = match.mode === 'waves' ? `OLEADA ${match.wave}` : match.mode.toUpperCase();
         }
+        if (hc.mTxt !== mTxt) { hc.mTxt = mTxt; this.modeTagEl.textContent = mTxt; }
       }
-      if (this.adminBtnEl) this.adminBtnEl.hidden = !isAdmin;
+      if (this.adminBtnEl && hc.hideAdminBtn !== !isAdmin) { hc.hideAdminBtn = !isAdmin; this.adminBtnEl.hidden = !isAdmin; }
       if (!isAdmin && this.adminPanelEl && !this.adminPanelEl.hidden) this.adminPanelEl.hidden = true;
       if (this.safeZoneBadgeEl) {
-        this.safeZoneBadgeEl.hidden = !(player && player.alive && player.inOwnSafeZone && match.mode === 'tdm');
+        const hideSz = !(player && player.alive && player.inOwnSafeZone && match.mode === 'tdm');
+        if (hc.hideSz !== hideSz) { hc.hideSz = hideSz; this.safeZoneBadgeEl.hidden = hideSz; }
       }
-      if (this.coinsValEl && this.game.armory) {
-        this.coinsValEl.textContent = String(this.game.armory.coins);
+      if (this.coinsValEl && this.game.armory && hc.coins !== this.game.armory.coins) {
+        hc.coins = this.game.armory.coins;
+        this.coinsValEl.textContent = String(hc.coins);
       }
     }
 
@@ -1644,12 +1686,44 @@ class HUDManager {
       }
     }
 
-    // Radar 20Hz
+    // Radar throttled (12Hz Gama Baja / 15Hz resto)
+    const radarInt = (this.game.gfx && this.game.gfx.quality === 'low') ? 0.083 : 0.066;
     this._radarTimer += safeDt;
-    if (this._radarTimer >= 0.05) {
+    if (this._radarTimer >= radarInt) {
       this._radarTimer = 0;
       this._drawRadar();
     }
+  }
+
+  _ensureRadarBase(mapRef) {
+    if (this._radarBase && this._radarBaseMap === mapRef) return this._radarBase;
+    const S = 240;
+    const half = S * 0.5;
+    const scale = 1.02;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const bctx = c.getContext('2d');
+    const rPrims = (mapRef && mapRef.radarPrims) || [];
+    bctx.fillStyle = 'rgba(182, 152, 108, 0.44)';
+    for (let i = 0; i < rPrims.length; i++) {
+      const rp = rPrims[i];
+      bctx.fillRect(
+        half + (rp.x - rp.w * 0.5) * scale,
+        half + (rp.z - rp.d * 0.5) * scale,
+        rp.w * scale,
+        rp.d * scale
+      );
+    }
+    bctx.font = 'bold 9px monospace';
+    bctx.textAlign = 'center';
+    bctx.textBaseline = 'middle';
+    bctx.fillStyle = '#f2bc4f';
+    bctx.fillText('A', half + 46 * scale, half - 46 * scale);
+    bctx.fillText('B', half - 48 * scale, half - 46 * scale);
+    this._radarBase = c;
+    this._radarBaseMap = mapRef;
+    return c;
   }
 
   _drawRadar() {
@@ -1660,19 +1734,11 @@ class HUDManager {
     const H = this.radarCanvas.height;
     const cx = W * 0.5;
     const cy = H * 0.5;
-    const scale = 1.02; // px per meter (shows full de_polvo lanes clearly!)
+    const scale = 1.02;
     const px = player.body.position.x;
     const pz = player.body.position.z;
     const cos = Math.cos(player.yaw);
     const sin = Math.sin(player.yaw);
-
-    const toRadar = (wx, wz) => {
-      const dx = wx - px;
-      const dz = wz - pz;
-      const rx = dx * cos - dz * sin;
-      const ry = dx * sin + dz * cos;
-      return [cx + rx * scale, cy + ry * scale];
-    };
 
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = 'rgba(22, 20, 16, 0.92)';
@@ -1691,39 +1757,27 @@ class HUDManager {
     ctx.arc(cx, cy, 46, 0, Math.PI * 2);
     ctx.stroke();
 
-    // de_polvo radar architecture
+    // Pre-rendered de_polvo radar architecture (1 drawImage call!)
     const mapRef = this.game.map || this.game.arena;
-    const rPrims = (mapRef && mapRef.radarPrims) || [];
-    ctx.fillStyle = 'rgba(182, 152, 108, 0.44)';
-    ctx.strokeStyle = 'rgba(240, 224, 188, 0.20)';
-    for (let i = 0; i < rPrims.length; i++) {
-      const rp = rPrims[i];
-      const hw = rp.w * 0.5, hd = rp.d * 0.5;
-      const p1 = toRadar(rp.x - hw, rp.z - hd);
-      const p2 = toRadar(rp.x + hw, rp.z - hd);
-      const p3 = toRadar(rp.x + hw, rp.z + hd);
-      const p4 = toRadar(rp.x - hw, rp.z + hd);
-      ctx.beginPath();
-      ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]);
-      ctx.lineTo(p3[0], p3[1]); ctx.lineTo(p4[0], p4[1]);
-      ctx.closePath();
-      ctx.fill();
-    }
-    // Bombsite A / B labels
-    ctx.font = 'bold 9px monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#f2bc4f';
-    const pa = toRadar(46, -46); ctx.fillText('A', pa[0], pa[1]);
-    const pb = toRadar(-48, -46); ctx.fillText('B', pb[0], pb[1]);
+    const base = this._ensureRadarBase(mapRef);
+    const baseHalf = base.width * 0.5;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(player.yaw);
+    ctx.drawImage(base, -px * scale - baseHalf, -pz * scale - baseHalf);
+    ctx.restore();
 
-    // Pickups (medkits = green cross, ammo = amber dot)
+    // Pickups (inline scalar projection, zero GC allocations)
     const pickups = (this.game.pickups || (this.game.arena && this.game.arena.pickups) || []);
-    for (const pk of pickups) {
+    for (let i = 0; i < pickups.length; i++) {
+      const pk = pickups[i];
       if (!pk || pk.active === false) continue;
       const pos = pk.position || (pk.mesh && pk.mesh.position);
       if (!pos) continue;
-      const [rx, ry] = toRadar(pos.x, pos.z);
+      const dx = pos.x - px;
+      const dz = pos.z - pz;
+      const rx = cx + (dx * cos - dz * sin) * scale;
+      const ry = cy + (dx * sin + dz * cos) * scale;
       if (pk.type === 'medkit' || pk.type === 'health') {
         ctx.fillStyle = '#7be36f';
         ctx.fillRect(rx - 1, ry - 3, 2, 6);
@@ -1740,18 +1794,21 @@ class HUDManager {
     const botArr = Array.isArray(this.game.bots)
       ? this.game.bots
       : ((this.game.bots && (this.game.bots.bots || this.game.bots.list)) || []);
-    for (const bot of botArr) {
+    const isTdm = Boolean(this.game.match && this.game.match.mode === 'tdm');
+    for (let i = 0; i < botArr.length; i++) {
+      const bot = botArr[i];
       if (!bot || bot.alive === false) continue;
       const pos = bot.position || (bot.group && bot.group.position) || (bot.body && bot.body.position);
       if (!pos) continue;
-      const [rx, ry] = toRadar(pos.x, pos.z);
-      ctx.fillStyle = (bot.team === 'blue' && this.game.match && this.game.match.mode === 'tdm') ? '#6eb8ec' : '#ef6351';
+      const dx = pos.x - px;
+      const dz = pos.z - pz;
+      const rx = cx + (dx * cos - dz * sin) * scale;
+      const ry = cy + (dx * sin + dz * cos) * scale;
+      ctx.fillStyle = (bot.team === 'blue' && isTdm) ? '#6eb8ec' : '#ef6351';
       ctx.beginPath();
       ctx.arc(rx, ry, 3.2, 0, Math.PI * 2);
       ctx.fill();
     }
-
-
 
     // Player Arrow (center, facing up)
     ctx.fillStyle = '#f8d483';
@@ -2213,16 +2270,21 @@ class SettingsAndMenuUI {
   }
 
   _loadSettings() {
+    let hasSaved = false;
     try {
       const raw = localStorage.getItem(VF_SETTINGS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
           this.settings = Object.assign({}, VF_DEFAULT_SETTINGS, parsed);
+          hasSaved = true;
         }
       }
     } catch {
       this.settings = Object.assign({}, VF_DEFAULT_SETTINGS);
+    }
+    if (!hasSaved && window.__VF_LOW_END__) {
+      this.settings.graphics = 'low';
     }
   }
 
@@ -2261,6 +2323,9 @@ class SettingsAndMenuUI {
     if (this.game.applyGraphicsQuality) {
       this.game.applyGraphicsQuality(s.graphics);
     }
+    if (this.game.setAutoFps) {
+      this.game.setAutoFps(s.autoFps !== false);
+    }
     this._reflectSettingsUI();
   }
 
@@ -2281,6 +2346,7 @@ class SettingsAndMenuUI {
     const snd = vfEl('set-sound'); if (snd) snd.checked = Boolean(s.sound);
     const fps = vfEl('set-fps'); if (fps) fps.checked = Boolean(s.showFps);
     const inv = vfEl('set-invert-y'); if (inv) inv.checked = Boolean(s.invertY);
+    const afps = vfEl('set-auto-fps'); if (afps) afps.checked = s.autoFps !== false;
     const rawAa = s.aimAssist;
     const aaLvl = (rawAa === 'off' || rawAa === 'medium' || rawAa === 'max') ? rawAa : (rawAa === false ? 'off' : 'max');
     document.querySelectorAll('#settings-screen [data-aim-assist]').forEach((b) => {
@@ -3039,6 +3105,7 @@ class SettingsAndMenuUI {
     bindChk('set-sound', 'sound');
     bindChk('set-fps', 'showFps');
     bindChk('set-invert-y', 'invertY');
+    bindChk('set-auto-fps', 'autoFps');
 
     const editTouch = vfEl('btn-edit-touch');
     if (editTouch) editTouch.addEventListener('click', () => this.startTouchEditor());

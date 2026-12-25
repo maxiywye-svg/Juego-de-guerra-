@@ -195,21 +195,33 @@ function _createSoldierCamoTexture() {
   return tex;
 }
 
-// Merge direct child Meshes inside a pivot/group by material (reduces ~140 -> ~24 draw calls/bot)
+// Merge direct child Meshes inside a pivot/group by material + vertex-color batching
+let _botVcMat = null;
 function _mergeLocalMeshesByMaterial(container) {
   const byMat = new Map();
+  const vcMeshes = [];
   const children = container.children.slice();
   for (let i = 0; i < children.length; i++) {
     const ch = children[i];
     if (!ch.isMesh || !ch.geometry) continue;
-    let bucket = byMat.get(ch.material);
-    if (!bucket) { bucket = []; byMat.set(ch.material, bucket); }
-    bucket.push(ch);
+    const mat = ch.material;
+    const isSolidLambert = Boolean(
+      mat && mat.isMeshLambertMaterial && !mat.map && !mat.transparent &&
+      (!mat.emissive || mat.emissive.getHex() === 0) && mat.color
+    );
+    if (isSolidLambert) {
+      vcMeshes.push(ch);
+    } else {
+      let bucket = byMat.get(mat);
+      if (!bucket) { bucket = []; byMat.set(mat, bucket); }
+      bucket.push(ch);
+    }
   }
-  byMat.forEach((meshes, mat) => {
+  const mergeGroup = (meshes, mat, useVertexColors) => {
     if (meshes.length < 2) return;
     let totalVerts = 0;
     const geos = [];
+    const cols = [];
     const m4 = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     for (let i = 0; i < meshes.length; i++) {
@@ -222,6 +234,7 @@ function _mergeLocalMeshesByMaterial(container) {
       if (posAttr) {
         totalVerts += posAttr.count;
         geos.push(base);
+        if (useVertexColors) cols.push(ms.material.color);
       } else {
         base.dispose();
       }
@@ -230,6 +243,7 @@ function _mergeLocalMeshesByMaterial(container) {
     const positions = new Float32Array(totalVerts * 3);
     const normals = new Float32Array(totalVerts * 3);
     const uvs = new Float32Array(totalVerts * 2);
+    const colors = useVertexColors ? new Float32Array(totalVerts * 3) : null;
     let offset = 0;
     for (let i = 0; i < geos.length; i++) {
       const g = geos[i];
@@ -239,6 +253,17 @@ function _mergeLocalMeshesByMaterial(container) {
       positions.set(p.array, offset * 3);
       if (n) normals.set(n.array, offset * 3);
       if (u) uvs.set(u.array, offset * 2);
+      if (useVertexColors) {
+        const c = cols[i];
+        const r = c.r, gr = c.g, b = c.b;
+        const start = offset * 3;
+        const end = start + p.count * 3;
+        for (let k = start; k < end; k += 3) {
+          colors[k] = r;
+          colors[k + 1] = gr;
+          colors[k + 2] = b;
+        }
+      }
       offset += p.count;
       g.dispose();
     }
@@ -246,6 +271,9 @@ function _mergeLocalMeshesByMaterial(container) {
     merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    if (useVertexColors) {
+      merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
     merged.computeBoundingSphere();
 
     const anyCast = meshes.some((m) => m.castShadow);
@@ -258,7 +286,12 @@ function _mergeLocalMeshesByMaterial(container) {
       if (meshes[i].geometry) meshes[i].geometry.dispose();
     }
     container.add(out);
-  });
+  };
+  if (vcMeshes.length >= 2) {
+    if (!_botVcMat) _botVcMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    mergeGroup(vcMeshes, _botVcMat, true);
+  }
+  byMat.forEach((meshes, mat) => mergeGroup(meshes, mat, false));
 }
 
 function _flattenGroupChildren(parent, childGroup) {
@@ -314,31 +347,31 @@ function getBotAssets() {
   g.hpFill = new THREE.PlaneGeometry(0.58, 0.042); g.hpFill.translate(0.29, 0, 0);
   g.bossVisor = new THREE.BoxGeometry(0.24, 0.048, 0.036);
 
-  // Shared tactical soldier materials (single camo CanvasTexture shared by both teams)
+  // Shared tactical soldier materials (single camo CanvasTexture, Lambert for low-end mobile GPU speed)
   const camoTex = _createSoldierCamoTexture();
-  m.camo = new THREE.MeshStandardMaterial({ map: camoTex, roughness: 0.85, metalness: 0.05 });
-  m.vest = new THREE.MeshStandardMaterial({ color: 0x9b8459, roughness: 0.82, metalness: 0.0 });
-  m.vestDark = new THREE.MeshStandardMaterial({ color: 0x74613f, roughness: 0.85, metalness: 0.0 });
-  m.strap = new THREE.MeshStandardMaterial({ color: 0x2a2e33, roughness: 0.78, metalness: 0.0 });
-  m.cloth = new THREE.MeshStandardMaterial({ color: 0x2d332c, roughness: 0.92, metalness: 0.0 });
-  m.skin = new THREE.MeshStandardMaterial({ color: 0xd8b290, roughness: 0.75, metalness: 0.0 });
-  m.eyeWhite = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.6, metalness: 0.0 });
-  m.eyePupil = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4, metalness: 0.0 });
-  m.boot = new THREE.MeshStandardMaterial({ color: 0x4a4035, roughness: 0.82, metalness: 0.0 });
-  m.bootSole = new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.9, metalness: 0.0 });
-  m.glove = new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.84, metalness: 0.0 });
-  m.metal = new THREE.MeshStandardMaterial({ color: 0x4b5563, metalness: 0.55, roughness: 0.45 });
-  m.pad = new THREE.MeshStandardMaterial({ color: 0x2f302c, roughness: 0.7, metalness: 0.15 });
-  m.nvgLens = new THREE.MeshStandardMaterial({ color: 0x4ade80, emissive: 0x166534, emissiveIntensity: 0.85, roughness: 0.2, metalness: 0.1 });
+  m.camo = new THREE.MeshLambertMaterial({ map: camoTex });
+  m.vest = new THREE.MeshLambertMaterial({ color: 0x9b8459 });
+  m.vestDark = new THREE.MeshLambertMaterial({ color: 0x74613f });
+  m.strap = new THREE.MeshLambertMaterial({ color: 0x2a2e33 });
+  m.cloth = new THREE.MeshLambertMaterial({ color: 0x2d332c });
+  m.skin = new THREE.MeshLambertMaterial({ color: 0xd8b290 });
+  m.eyeWhite = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
+  m.eyePupil = new THREE.MeshLambertMaterial({ color: 0x111827 });
+  m.boot = new THREE.MeshLambertMaterial({ color: 0x4a4035 });
+  m.bootSole = new THREE.MeshLambertMaterial({ color: 0x1d2024 });
+  m.glove = new THREE.MeshLambertMaterial({ color: 0x2c3036 });
+  m.metal = new THREE.MeshLambertMaterial({ color: 0x5c6674 });
+  m.pad = new THREE.MeshLambertMaterial({ color: 0x2f302c });
+  m.nvgLens = new THREE.MeshLambertMaterial({ color: 0x4ade80, emissive: 0x166534, emissiveIntensity: 0.85 });
   m.sniperLens = new THREE.MeshBasicMaterial({ color: 0xff5a36 });
   m.sniperLensAlly = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  m.bossArmor = new THREE.MeshStandardMaterial({ color: 0x2a2422, roughness: 0.4, metalness: 0.55 });
+  m.bossArmor = new THREE.MeshLambertMaterial({ color: 0x352e2b });
   m.bossVisor = new THREE.MeshBasicMaterial({ color: 0xff8c1a });
   m.bossVisorEnemy = new THREE.MeshBasicMaterial({ color: 0xff2e2e });
 
   // Team tape: Sky-blue (#38bdf8) for allies, Red (#ef4444) for enemies
-  m.allyTeam = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.42, metalness: 0.05, emissive: 0x38bdf8, emissiveIntensity: 0.22 });
-  m.enemyTeam = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.42, metalness: 0.05, emissive: 0xef4444, emissiveIntensity: 0.22 });
+  m.allyTeam = new THREE.MeshLambertMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.22 });
+  m.enemyTeam = new THREE.MeshLambertMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.22 });
 
   m.hitFlash = new THREE.MeshBasicMaterial({ color: 0xfff3d4 });
   m.flash = new THREE.MeshBasicMaterial({ color: 0xffc466, transparent: true, opacity: 0.9, depthWrite: false });
@@ -354,7 +387,7 @@ function getBotAssets() {
   g.grenRing = new THREE.TorusGeometry(0.028, 0.006, 5, 10);
   g.grenBeacon = new THREE.SphereGeometry(0.024, 6, 5);
   m.grenOlive = new THREE.MeshLambertMaterial({ color: 0x434f38 });
-  m.grenMetal = new THREE.MeshStandardMaterial({ color: 0x7a7e82, roughness: 0.35, metalness: 0.8 });
+  m.grenMetal = new THREE.MeshLambertMaterial({ color: 0x8b9096 });
   m.grenBeaconOff = new THREE.MeshBasicMaterial({ color: 0x4a0b0b });
   m.grenBeaconOn = new THREE.MeshBasicMaterial({ color: 0xff2828 });
 
@@ -1899,9 +1932,9 @@ class GrenadeSystem {
     this.fuseTime = 2.1;
 
     // Shared pooled materials/geometries for smoke puffs & Molotov flames
-    this._smokePuffGeo = new THREE.DodecahedronGeometry(0.95, 1);
-    this._smokePuffMatBase = new THREE.MeshStandardMaterial({
-      color: 0xd0d8d4, roughness: 0.96, metalness: 0.0, transparent: true, opacity: 0.62, depthWrite: false
+    this._smokePuffGeo = new THREE.DodecahedronGeometry(0.95, 0);
+    this._smokePuffMatBase = new THREE.MeshLambertMaterial({
+      color: 0xd0d8d4, transparent: true, opacity: 0.62, depthWrite: false
     });
     this._fireRingGeo = new THREE.RingGeometry(0.35, 3.85, 24);
     this._fireRingGeo.rotateX(-Math.PI * 0.5);

@@ -6,48 +6,64 @@
 class GraphicsManager {
   static PRESETS = {
     low: {
-      maxDpr: 0.85,
+      maxDpr: 0.72,
       shadows: false,
       shadowMapSize: 512,
       shadowType: THREE.BasicShadowMap,
-      vfxScale: 0.45,
-      fogDensity: 0.0028,
+      vfxScale: 0.35,
+      fogDensity: 0.0032,
       shadowInterval: 0,
-      toneExposure: 1.12,
-      envIntensity: 0.65
+      toneExposure: 1.14,
+      envIntensity: 0.0,
+      usePMREM: false,
+      dynamicLights: false,
+      dustEnabled: false,
+      skyLow: 1.0
     },
     medium: {
-      maxDpr: 1.15,
+      maxDpr: 1.0,
       shadows: true,
-      shadowMapSize: 1024,
+      shadowMapSize: 512,
       shadowType: THREE.PCFShadowMap,
-      vfxScale: 0.75,
-      fogDensity: 0.0025,
-      shadowInterval: 4,
+      vfxScale: 0.70,
+      fogDensity: 0.0026,
+      shadowInterval: 6,
       toneExposure: 1.16,
-      envIntensity: 0.85
+      envIntensity: 0.75,
+      usePMREM: true,
+      dynamicLights: true,
+      dustEnabled: true,
+      skyLow: 0.0
     },
     high: {
-      maxDpr: 1.5,
+      maxDpr: 1.35,
       shadows: true,
       shadowMapSize: 1024,
       shadowType: THREE.PCFShadowMap,
       vfxScale: 1.0,
       fogDensity: 0.0022,
-      shadowInterval: 3,
+      shadowInterval: 4,
       toneExposure: 1.18,
-      envIntensity: 1.0
+      envIntensity: 1.0,
+      usePMREM: true,
+      dynamicLights: true,
+      dustEnabled: true,
+      skyLow: 0.0
     },
     ultra: {
-      maxDpr: 2.0,
+      maxDpr: 1.75,
       shadows: true,
-      shadowMapSize: 2048,
+      shadowMapSize: 1536,
       shadowType: THREE.PCFSoftShadowMap,
-      vfxScale: 1.25,
+      vfxScale: 1.2,
       fogDensity: 0.0019,
       shadowInterval: 2,
       toneExposure: 1.22,
-      envIntensity: 1.15
+      envIntensity: 1.15,
+      usePMREM: true,
+      dynamicLights: true,
+      dustEnabled: true,
+      skyLow: 0.0
     }
   };
 
@@ -55,34 +71,39 @@ class GraphicsManager {
     this.renderer = renderer;
     this.scene = scene;
     this.camera = camera;
-    this.quality = 'high';
-    this.vfxScale = 1.0;
-    this.shadowInterval = 3;
-    this.envIntensity = 1.0;
+    this.quality = 'medium';
+    this.vfxScale = 0.70;
+    this.shadowInterval = 6;
+    this.envIntensity = 0.75;
     this._frameCount = 0;
     this._envRT = null;
+    this.autoFps = true;
+    this._drsScale = 1.0;
+    this._drsEwmaMs = 16.6;
+    this._drsCooldown = 0;
+    this._lastDpr = 0;
 
     this._setupDaylightEnvironment();
-    this._buildProceduralPMREMEnv();
-    this.setQuality('high');
+    this.setQuality(window.__VF_LOW_END__ ? 'low' : 'medium');
   }
 
   _setupDaylightEnvironment() {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.16;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.autoUpdate = true;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.setClearColor(0xd8c7a6, 1);
 
     this.scene.background = new THREE.Color(0xd8c7a6);
-    this.scene.fog = new THREE.FogExp2(0xd8c7a6, 0.0022);
+    this.scene.fog = new THREE.FogExp2(0xd8c7a6, 0.0026);
 
     const sunDir = new THREE.Vector3(62, 86, 44).normalize();
 
-    // Domo de cielo diurno mobile-safe (sin hash overflow ni pow(0) NaN)
-    const skyGeo = new THREE.SphereGeometry(320, 24, 14);
+    // Domo de cielo diurno mobile-safe (geometria reducida + modo rapido uLowMode)
+    const skyGeo = new THREE.SphereGeometry(185, 18, 10);
     this.skyUniforms = {
       uTime: { value: 0 },
+      uLowMode: { value: 0.0 },
       uZenith: { value: new THREE.Color(0x2e6db4) },
       uMid: { value: new THREE.Color(0x7caad4) },
       uHorizon: { value: new THREE.Color(0xdfcda9) },
@@ -110,6 +131,7 @@ class GraphicsManager {
           precision mediump float;
         #endif
         uniform float uTime;
+        uniform float uLowMode;
         uniform vec3 uZenith;
         uniform vec3 uMid;
         uniform vec3 uHorizon;
@@ -120,12 +142,14 @@ class GraphicsManager {
 
         float softCloud(vec2 p) {
           vec2 q1 = mod(p, 6.283185);
+          float v = sin(q1.x) * cos(q1.y) * 0.5 + 0.5;
+          if (uLowMode > 0.5) return v;
           vec2 q2 = mod(p * 1.9 + vec2(1.7, 2.3), 6.283185);
           vec2 q3 = mod(p * 3.3 + vec2(-2.1, 1.4), 6.283185);
-          float v = 0.50 * (sin(q1.x) * cos(q1.y) * 0.5 + 0.5);
-          v += 0.32 * (sin(q2.x + 0.6 * cos(q1.y)) * cos(q2.y - 0.5 * sin(q1.x)) * 0.5 + 0.5);
-          v += 0.18 * (sin(q3.x - q3.y) * 0.5 + 0.5);
-          return v;
+          float acc = 0.50 * v;
+          acc += 0.32 * (sin(q2.x + 0.6 * cos(q1.y)) * cos(q2.y - 0.5 * sin(q1.x)) * 0.5 + 0.5);
+          acc += 0.18 * (sin(q3.x - q3.y) * 0.5 + 0.5);
+          return acc;
         }
 
         void main() {
@@ -152,24 +176,21 @@ class GraphicsManager {
           float s64 = s16 * s16;
           s64 = s64 * s64;
 
-          // Dispersion atmosferica calida cerca del horizonte solar
           float horizonScatter = invH4 * s2;
           col += vec3(0.95, 0.82, 0.62) * horizonScatter * 0.20;
 
-          // Disco solar nitido + halo calido sin pow(0)
           float sunDisc = smoothstep(0.9980, 0.9994, sunAmt);
           col += uSunColor * sunDisc * 1.45;
           col += uSunColor * s64 * 0.58;
           col += uSunColor * (s8 * s4) * 0.14;
 
-          // Nubes cumulus suaves y estables en GPU movil
           if (h > 0.04) {
             float t = mod(uTime * 0.035, 62.83185);
             vec2 cloudUv = (d.xz / (h + 0.26)) * 1.25 + vec2(t, t * 0.42);
             float n = softCloud(cloudUv);
             float cloudMask = smoothstep(0.50, 0.78, n);
             float horizonFade = smoothstep(0.04, 0.22, h);
-            float density = cloudMask * horizonFade * 0.68;
+            float density = cloudMask * horizonFade * (uLowMode > 0.5 ? 0.45 : 0.68);
             vec3 cloudShadow = mix(vec3(0.76, 0.81, 0.86), uHorizon, 0.35);
             vec3 cloudBright = mix(vec3(0.98, 0.97, 0.94), uSunColor, s4 * 0.25);
             vec3 cloudCol = mix(cloudShadow, cloudBright, smoothstep(0.42, 0.76, n));
@@ -210,8 +231,9 @@ class GraphicsManager {
     this.scene.add(this.dirLight);
   }
 
-  // Genera envMap diurno seguro en movil con PMREMGenerator (sin NaNs)
+  // Genera envMap diurno bajo demanda (se omite en Gama Baja para ahorrar GPU/VRAM)
   _buildProceduralPMREMEnv() {
+    if (this._envRT) return;
     try {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       pmrem.compileEquirectangularShader();
@@ -259,7 +281,6 @@ class GraphicsManager {
       envScene.add(new THREE.Mesh(envGeo, envMat));
 
       this._envRT = pmrem.fromScene(envScene, 0.04);
-      this.scene.environment = this._envRT.texture;
 
       envGeo.dispose();
       envMat.dispose();
@@ -278,12 +299,66 @@ class GraphicsManager {
     }
   }
 
+  setAutoFps(enabled) {
+    this.autoFps = Boolean(enabled);
+    if (!this.autoFps) {
+      this._drsScale = 1.0;
+    }
+    this._applyPixelRatio(true);
+  }
+
+  _applyPixelRatio(force = false) {
+    const preset = GraphicsManager.PRESETS[this.quality] || GraphicsManager.PRESETS.medium;
+    const baseDpr = Math.min(window.devicePixelRatio || 1, preset.maxDpr);
+    const effDpr = Math.max(0.55, baseDpr * (this.autoFps ? this._drsScale : 1.0));
+    if (force || Math.abs(effDpr - this._lastDpr) > 0.01) {
+      this._lastDpr = effDpr;
+      this.renderer.setPixelRatio(effDpr);
+      const vv = window.visualViewport;
+      const w = Math.max(1, Math.round((vv && vv.width) || window.innerWidth));
+      const h = Math.max(1, Math.round((vv && vv.height) || window.innerHeight));
+      this.renderer.setSize(w, h, false);
+    }
+  }
+
+  trackFrameTime(rawMs, isActiveMatch) {
+    if (!Number.isFinite(rawMs) || rawMs <= 0) return;
+    const clamped = Math.max(4, Math.min(120, rawMs));
+    this._drsEwmaMs = this._drsEwmaMs * 0.92 + clamped * 0.08;
+    const dtSec = clamped * 0.001;
+    if (this._drsCooldown > 0) this._drsCooldown -= dtSec;
+    if (!isActiveMatch || !this.autoFps || this._drsCooldown > 0) return;
+
+    if (this._drsEwmaMs > 24.5 && this._drsScale > 0.62) {
+      this._drsScale = Math.max(0.62, +(this._drsScale - 0.12).toFixed(2));
+      this._drsCooldown = 1.6;
+      this._applyPixelRatio();
+    } else if (this._drsEwmaMs < 17.5 && this._drsScale < 1.0) {
+      this._drsScale = Math.min(1.0, +(this._drsScale + 0.08).toFixed(2));
+      this._drsCooldown = 3.0;
+      this._applyPixelRatio();
+    }
+  }
+
   setQuality(level) {
     const preset = GraphicsManager.PRESETS[level] || GraphicsManager.PRESETS.medium;
     this.quality = GraphicsManager.PRESETS[level] ? level : 'medium';
     this.vfxScale = preset.vfxScale;
-    this.shadowInterval = 0;
+    this.shadowInterval = preset.shadowInterval;
     this.envIntensity = preset.envIntensity;
+    this._drsScale = 1.0;
+    this._drsCooldown = 1.2;
+
+    if (preset.usePMREM) {
+      this._buildProceduralPMREMEnv();
+      this.scene.environment = this._envRT ? this._envRT.texture : null;
+    } else {
+      this.scene.environment = null;
+    }
+
+    if (this.skyUniforms && this.skyUniforms.uLowMode) {
+      this.skyUniforms.uLowMode.value = preset.skyLow || 0.0;
+    }
 
     this.onResize();
     this.renderer.toneMappingExposure = preset.toneExposure;
@@ -293,12 +368,12 @@ class GraphicsManager {
       this.scene.environmentIntensity = preset.envIntensity;
     }
     if (this.hemiLight) {
-      this.hemiLight.intensity = 1.2 + 0.18 * preset.envIntensity;
+      this.hemiLight.intensity = preset.usePMREM ? (1.2 + 0.18 * preset.envIntensity) : 1.48;
     }
 
     const prevType = this.renderer.shadowMap.type;
     this.renderer.shadowMap.enabled = preset.shadows;
-    this.renderer.shadowMap.autoUpdate = preset.shadows;
+    this.renderer.shadowMap.autoUpdate = false;
     this.dirLight.castShadow = preset.shadows;
 
     if (preset.shadows) {
@@ -317,18 +392,21 @@ class GraphicsManager {
   }
 
   onResize() {
-    const preset = GraphicsManager.PRESETS[this.quality] || GraphicsManager.PRESETS.medium;
     const vv = window.visualViewport;
     const w = Math.max(1, Math.round((vv && vv.width) || window.innerWidth));
     const h = Math.max(1, Math.round((vv && vv.height) || window.innerHeight));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxDpr));
-    this.renderer.setSize(w, h, false);
+    this._applyPixelRatio(true);
   }
 
-  beforeRender() {
-    // Shadows update automatically when enabled to prevent flickering
+  beforeRender(isActiveMatch = true) {
+    if (!this.renderer.shadowMap.enabled) return;
+    this._frameCount++;
+    const interval = isActiveMatch ? Math.max(1, this.shadowInterval || 1) : 30;
+    if (this._frameCount % interval === (isActiveMatch ? 0 : 1)) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
   }
 }
 
@@ -652,7 +730,7 @@ function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 2;
+    tex.anisotropy = window.__VF_LOW_END__ ? 1 : 2;
     return tex;
   }
 
@@ -1209,14 +1287,28 @@ function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
   _dustPoints.frustumCulled = false;
   mapGroup.add(_dustPoints);
 
+  let _dustLowMode = Boolean(window.__VF_LOW_END__);
+  let _dustTick = 0;
+  _dustPoints.visible = !_dustLowMode;
+  function setLowMode(isLow) {
+    _dustLowMode = Boolean(isLow);
+    _dustPoints.visible = !_dustLowMode;
+  }
+
   function update(dt, elapsed, player, audio, weapons) {
-    for (let i = 0; i < _dustCount; i++) {
-      const ix = i * 3;
-      _dustPos[ix] += _dustDrift[i] * dt;
-      if (_dustPos[ix] > 58) _dustPos[ix] = -58;
-      _dustPos[ix + 1] += Math.sin(elapsed * 0.55 + i) * 0.06 * dt;
+    if (!_dustLowMode) {
+      _dustTick++;
+      if ((_dustTick & 1) === 0) {
+        const d2 = dt * 2;
+        for (let i = 0; i < _dustCount; i++) {
+          const ix = i * 3;
+          _dustPos[ix] += _dustDrift[i] * d2;
+          if (_dustPos[ix] > 58) _dustPos[ix] = -58;
+          _dustPos[ix + 1] += Math.sin(elapsed * 0.55 + i) * 0.06 * d2;
+        }
+        _dustAttr.needsUpdate = true;
+      }
     }
-    _dustAttr.needsUpdate = true;
 
     const pPos = (player && player.alive && player.body) ? player.body.position : null;
     for (let i = 0; i < pickups.length; i++) {
@@ -1421,6 +1513,7 @@ function createMilitaryMap(scene, world, renderer, physMat, touchFlag) {
     spawnDynamicCrate,
     spawnDynamicPickup,
     clearDynamicProps,
+    setLowMode,
     update
   };
 }
@@ -1514,11 +1607,9 @@ class VFXManager {
     ];
     const shellGeo = new THREE.LatheGeometry(shellProfile, 8);
     shellGeo.rotateZ(Math.PI * 0.5);
-    const shellMat = new THREE.MeshStandardMaterial({
+    const shellMat = new THREE.MeshLambertMaterial({
       color: 0xffffff,
-      roughness: 0.24,
-      metalness: 0.72,
-      emissive: 0x2a1c06,
+      emissive: 0x3a280a,
       emissiveIntensity: 0.45
     });
     this._shellMesh = new THREE.InstancedMesh(shellGeo, shellMat, this.maxShells);
@@ -1623,6 +1714,24 @@ class VFXManager {
     this._smokeCoolCol = new THREE.Color(0xc6ced6);
     this._upVec = new THREE.Vector3(0, 0, 1);
     this._tmpNormal = new THREE.Vector3();
+    this._useDynamicLights = true;
+    this._tracersActive = false;
+    this._wallSparksActive = false;
+    this._hitSparksActive = false;
+    this._shellsActive = false;
+    this._smokesActive = false;
+    this._frostsActive = false;
+  }
+
+  setDynamicLights(enabled) {
+    this._useDynamicLights = Boolean(enabled);
+    if (!this._explosionLight) return;
+    if (this._useDynamicLights) {
+      if (this._explosionLight.parent !== this.scene) this.scene.add(this._explosionLight);
+    } else {
+      this._explosionLight.intensity = 0;
+      if (this._explosionLight.parent) this._explosionLight.parent.remove(this._explosionLight);
+    }
   }
 
   _makeSparkArray(n) {
@@ -1653,6 +1762,7 @@ class VFXManager {
     this._tracerMaxLife[idx] = 0.068;
     this._tracerAttr.needsUpdate = true;
     this._tracerColAttr.needsUpdate = true;
+    this._tracersActive = true;
   }
 
   spawnImpact(pos, isFlesh = false, scale = 1, normal = null) {
@@ -1674,8 +1784,8 @@ class VFXManager {
       s.life = 0.28 + Math.random() * 0.12;
       s.maxLife = s.life;
     }
-    if (isFlesh) this._hitCursor = cur;
-    else this._wallCursor = cur;
+    if (isFlesh) { this._hitCursor = cur; this._hitSparksActive = true; }
+    else { this._wallCursor = cur; this._wallSparksActive = true; }
 
     // Decal de impacto de bala en superficies solidas
     if (!isFlesh && normal) {
@@ -1733,6 +1843,7 @@ class VFXManager {
     sh.life = 1.75;
     sh.color = finalColor;
     sh.scale = shellScale;
+    this._shellsActive = true;
   }
 
   spawnSmoke(pos, scale = 1.0) {
@@ -1750,6 +1861,7 @@ class VFXManager {
     sm.life = 0.56 + Math.random() * 0.28;
     sm.maxLife = sm.life;
     sm.warm = 0.15;
+    this._smokesActive = true;
   }
 
   spawnMuzzleSmoke(pos, dirForward, dirUp, count = 3, scale = 1.0) {
@@ -1774,6 +1886,7 @@ class VFXManager {
       sm.maxLife = sm.life;
       sm.warm = 1.0;
     }
+    this._smokesActive = true;
   }
 
   spawnFrostTrail(pos, count = 2) {
@@ -1795,12 +1908,12 @@ class VFXManager {
       f.scale = 0.65 + Math.random() * 0.8;
     }
     this._frostCursor = cur;
+    this._frostsActive = true;
   }
 
   spawnExplosion(pos, isFrost = false) {
     // Onda expansiva y flash de luz (cian helado para Granada Navidad)
     this._shockwaveMat.color.setHex(isFrost ? 0x6ad4ff : 0xffc670);
-    this._explosionLight.color.setHex(isFrost ? 0x6ad4ff : 0xffa042);
 
     this._shockwaveMesh.position.set(pos.x, pos.y, pos.z);
     this._shockwaveMesh.scale.set(0.4, 0.4, 0.4);
@@ -1808,8 +1921,11 @@ class VFXManager {
     this._shockwaveMat.opacity = 0.92;
     this._shockTimer = this._shockDuration;
 
-    this._explosionLight.position.set(pos.x, pos.y + 0.6, pos.z);
-    this._explosionLight.intensity = 9.5;
+    if (this._useDynamicLights && this._explosionLight) {
+      this._explosionLight.color.setHex(isFrost ? 0x6ad4ff : 0xffa042);
+      this._explosionLight.position.set(pos.x, pos.y + 0.6, pos.z);
+      this._explosionLight.intensity = 9.5;
+    }
 
     // Estallido de chispas / cristales de hielo
     let cur = this._wallCursor;
@@ -1827,6 +1943,7 @@ class VFXManager {
       s.maxLife = s.life;
     }
     this._wallCursor = cur;
+    this._wallSparksActive = true;
 
     if (isFrost) {
       this.spawnFrostTrail(pos, 22);
@@ -1873,127 +1990,145 @@ class VFXManager {
     }
     mesh.count = active;
     if (active > 0) mesh.instanceMatrix.needsUpdate = true;
+    return active > 0;
   }
 
   update(dt, camera = null) {
-    // Tracers con fade suave
-    let tracersDirty = false;
-    const a = this._tracerArr;
-    const c = this._tracerColArr;
-    const rgb = this._tracerBaseRgb;
-    for (let i = 0; i < this.maxTracers; i++) {
-      if (this._tracerLife[i] <= 0) continue;
-      this._tracerLife[i] -= dt;
-      const o = i * 6;
-      if (this._tracerLife[i] <= 0) {
-        this._tracerLife[i] = 0;
-        a[o] = a[o + 1] = a[o + 2] = a[o + 3] = a[o + 4] = a[o + 5] = 0;
-        c[o] = c[o + 1] = c[o + 2] = c[o + 3] = c[o + 4] = c[o + 5] = 0;
-      } else {
-        const f = this._tracerLife[i] / this._tracerMaxLife[i];
-        const bo = i * 3;
-        c[o] = rgb[bo] * f * 0.35;
-        c[o + 1] = rgb[bo + 1] * f * 0.35;
-        c[o + 2] = rgb[bo + 2] * f * 0.35;
-        c[o + 3] = rgb[bo] * f;
-        c[o + 4] = rgb[bo + 1] * f;
-        c[o + 5] = rgb[bo + 2] * f;
+    // Tracers con fade suave (skip cuando no hay activos)
+    if (this._tracersActive) {
+      let tracersAlive = false;
+      let tracersDirty = false;
+      const a = this._tracerArr;
+      const c = this._tracerColArr;
+      const rgb = this._tracerBaseRgb;
+      for (let i = 0; i < this.maxTracers; i++) {
+        if (this._tracerLife[i] <= 0) continue;
+        this._tracerLife[i] -= dt;
+        const o = i * 6;
+        if (this._tracerLife[i] <= 0) {
+          this._tracerLife[i] = 0;
+          a[o] = a[o + 1] = a[o + 2] = a[o + 3] = a[o + 4] = a[o + 5] = 0;
+          c[o] = c[o + 1] = c[o + 2] = c[o + 3] = c[o + 4] = c[o + 5] = 0;
+        } else {
+          tracersAlive = true;
+          const f = this._tracerLife[i] / this._tracerMaxLife[i];
+          const bo = i * 3;
+          c[o] = rgb[bo] * f * 0.35;
+          c[o + 1] = rgb[bo + 1] * f * 0.35;
+          c[o + 2] = rgb[bo + 2] * f * 0.35;
+          c[o + 3] = rgb[bo] * f;
+          c[o + 4] = rgb[bo + 1] * f;
+          c[o + 5] = rgb[bo + 2] * f;
+        }
+        tracersDirty = true;
       }
-      tracersDirty = true;
-    }
-    if (tracersDirty) {
-      this._tracerAttr.needsUpdate = true;
-      this._tracerColAttr.needsUpdate = true;
+      if (tracersDirty) {
+        this._tracerAttr.needsUpdate = true;
+        this._tracerColAttr.needsUpdate = true;
+      }
+      this._tracersActive = tracersAlive;
     }
 
     // Chispas
-    this._updateSparks(this._wallSparks, this._wallMesh, dt);
-    this._updateSparks(this._hitSparks, this._hitMesh, dt);
+    if (this._wallSparksActive) {
+      this._wallSparksActive = this._updateSparks(this._wallSparks, this._wallMesh, dt);
+    }
+    if (this._hitSparksActive) {
+      this._hitSparksActive = this._updateSparks(this._hitSparks, this._hitMesh, dt);
+    }
 
     // Casquillos 3D bottleneck con gravedad, rebote y brillo
-    let shActive = 0;
-    for (let i = 0; i < this.maxShells; i++) {
-      const sh = this._shells[i];
-      if (sh.life <= 0) continue;
-      sh.life -= dt;
-      if (sh.life <= 0) { sh.life = 0; continue; }
-      sh.vy -= 14.0 * dt;
-      sh.x += sh.vx * dt;
-      sh.y += sh.vy * dt;
-      sh.z += sh.vz * dt;
-      if (sh.y < 0.018) {
-        sh.y = 0.018;
-        sh.vy = Math.abs(sh.vy) * 0.38;
-        sh.vx *= 0.62;
-        sh.vz *= 0.62;
-        sh.rvx *= 0.55;
-        sh.rvy *= 0.55;
-        sh.rvz *= 0.55;
+    if (this._shellsActive) {
+      let shActive = 0;
+      for (let i = 0; i < this.maxShells; i++) {
+        const sh = this._shells[i];
+        if (sh.life <= 0) continue;
+        sh.life -= dt;
+        if (sh.life <= 0) { sh.life = 0; continue; }
+        sh.vy -= 14.0 * dt;
+        sh.x += sh.vx * dt;
+        sh.y += sh.vy * dt;
+        sh.z += sh.vz * dt;
+        if (sh.y < 0.018) {
+          sh.y = 0.018;
+          sh.vy = Math.abs(sh.vy) * 0.38;
+          sh.vx *= 0.62;
+          sh.vz *= 0.62;
+          sh.rvx *= 0.55;
+          sh.rvy *= 0.55;
+          sh.rvz *= 0.55;
+        }
+        sh.rx += sh.rvx * dt;
+        sh.ry += sh.rvy * dt;
+        sh.rz += sh.rvz * dt;
+        this._tmpPos.set(sh.x, sh.y, sh.z);
+        this._tmpEuler.set(sh.rx, sh.ry, sh.rz);
+        this._tmpQuat.setFromEuler(this._tmpEuler);
+        const fade = sh.life < 0.28 ? sh.life / 0.28 : 1.0;
+        const sc = fade * (sh.scale || 1.0);
+        this._tmpScale.set(sc, sc, sc);
+        this._dummyMat.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
+        this._shellMesh.setMatrixAt(shActive, this._dummyMat);
+        this._tmpColor.setHex(sh.color);
+        this._shellMesh.setColorAt(shActive, this._tmpColor);
+        shActive++;
       }
-      sh.rx += sh.rvx * dt;
-      sh.ry += sh.rvy * dt;
-      sh.rz += sh.rvz * dt;
-      this._tmpPos.set(sh.x, sh.y, sh.z);
-      this._tmpEuler.set(sh.rx, sh.ry, sh.rz);
-      this._tmpQuat.setFromEuler(this._tmpEuler);
-      const fade = sh.life < 0.28 ? sh.life / 0.28 : 1.0;
-      const sc = fade * (sh.scale || 1.0);
-      this._tmpScale.set(sc, sc, sc);
-      this._dummyMat.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
-      this._shellMesh.setMatrixAt(shActive, this._dummyMat);
-      this._tmpColor.setHex(sh.color);
-      this._shellMesh.setColorAt(shActive, this._tmpColor);
-      shActive++;
-    }
-    this._shellMesh.count = shActive;
-    if (shActive > 0) {
-      this._shellMesh.instanceMatrix.needsUpdate = true;
-      if (this._shellMesh.instanceColor) this._shellMesh.instanceColor.needsUpdate = true;
+      this._shellMesh.count = shActive;
+      if (shActive > 0) {
+        this._shellMesh.instanceMatrix.needsUpdate = true;
+        if (this._shellMesh.instanceColor) this._shellMesh.instanceColor.needsUpdate = true;
+      } else {
+        this._shellsActive = false;
+      }
     }
 
     // Humo billboard orientado a camara con transicion calido -> gris humo
-    let smActive = 0;
-    const drag = Math.max(0.2, 1 - 2.4 * dt);
-    for (let i = 0; i < this.maxSmoke; i++) {
-      const sm = this._smokes[i];
-      if (sm.life <= 0) continue;
-      sm.life -= dt;
-      if (sm.life <= 0) { sm.life = 0; continue; }
-      sm.vx *= drag;
-      sm.vz *= drag;
-      sm.vy += 0.35 * dt;
-      sm.x += sm.vx * dt;
-      sm.y += sm.vy * dt;
-      sm.z += sm.vz * dt;
-      sm.rot += sm.vrot * dt;
-      sm.scale += sm.grow * dt;
-      const f = sm.life / sm.maxLife;
-      const fade = Math.min(1, f / 0.30);
-      const sc = sm.scale * fade;
-      this._tmpPos.set(sm.x, sm.y, sm.z);
-      if (camera && camera.quaternion) {
-        this._tmpEuler.set(0, 0, sm.rot);
-        this._tmpQuat2.setFromEuler(this._tmpEuler);
-        this._tmpQuat.copy(camera.quaternion).multiply(this._tmpQuat2);
-      } else {
-        this._tmpQuat.identity();
+    if (this._smokesActive) {
+      let smActive = 0;
+      const drag = Math.max(0.2, 1 - 2.4 * dt);
+      for (let i = 0; i < this.maxSmoke; i++) {
+        const sm = this._smokes[i];
+        if (sm.life <= 0) continue;
+        sm.life -= dt;
+        if (sm.life <= 0) { sm.life = 0; continue; }
+        sm.vx *= drag;
+        sm.vz *= drag;
+        sm.vy += 0.35 * dt;
+        sm.x += sm.vx * dt;
+        sm.y += sm.vy * dt;
+        sm.z += sm.vz * dt;
+        sm.rot += sm.vrot * dt;
+        sm.scale += sm.grow * dt;
+        const f = sm.life / sm.maxLife;
+        const fade = Math.min(1, f / 0.30);
+        const sc = sm.scale * fade;
+        this._tmpPos.set(sm.x, sm.y, sm.z);
+        if (camera && camera.quaternion) {
+          this._tmpEuler.set(0, 0, sm.rot);
+          this._tmpQuat2.setFromEuler(this._tmpEuler);
+          this._tmpQuat.copy(camera.quaternion).multiply(this._tmpQuat2);
+        } else {
+          this._tmpQuat.identity();
+        }
+        this._tmpScale.set(sc, sc, sc);
+        this._dummyMat.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
+        this._smokeMesh.setMatrixAt(smActive, this._dummyMat);
+        const warmMix = sm.warm * f * f;
+        this._tmpColor.copy(this._smokeCoolCol).lerp(this._smokeWarmCol, warmMix);
+        this._smokeMesh.setColorAt(smActive, this._tmpColor);
+        smActive++;
       }
-      this._tmpScale.set(sc, sc, sc);
-      this._dummyMat.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
-      this._smokeMesh.setMatrixAt(smActive, this._dummyMat);
-      const warmMix = sm.warm * f * f;
-      this._tmpColor.copy(this._smokeCoolCol).lerp(this._smokeWarmCol, warmMix);
-      this._smokeMesh.setColorAt(smActive, this._tmpColor);
-      smActive++;
-    }
-    this._smokeMesh.count = smActive;
-    if (smActive > 0) {
-      this._smokeMesh.instanceMatrix.needsUpdate = true;
-      if (this._smokeMesh.instanceColor) this._smokeMesh.instanceColor.needsUpdate = true;
+      this._smokeMesh.count = smActive;
+      if (smActive > 0) {
+        this._smokeMesh.instanceMatrix.needsUpdate = true;
+        if (this._smokeMesh.instanceColor) this._smokeMesh.instanceColor.needsUpdate = true;
+      } else {
+        this._smokesActive = false;
+      }
     }
 
     // Estela de nieve / hielo (Granada Navidad)
-    if (this._frostMesh) {
+    if (this._frostMesh && this._frostsActive) {
       let frActive = 0;
       for (let i = 0; i < this.maxFrost; i++) {
         const f = this._frosts[i];
@@ -2014,7 +2149,11 @@ class VFXManager {
         this._frostMesh.setMatrixAt(frActive++, this._dummyMat);
       }
       this._frostMesh.count = frActive;
-      if (frActive > 0) this._frostMesh.instanceMatrix.needsUpdate = true;
+      if (frActive > 0) {
+        this._frostMesh.instanceMatrix.needsUpdate = true;
+      } else {
+        this._frostsActive = false;
+      }
     }
 
     // Onda expansiva y luz flash de explosion
@@ -2024,11 +2163,13 @@ class VFXManager {
       const s = 0.6 + p * 11.5;
       this._shockwaveMesh.scale.set(s, s * 0.72, s);
       this._shockwaveMat.opacity = (1 - p) * 0.78;
-      this._explosionLight.intensity = (1 - p) * 9.5;
+      if (this._useDynamicLights && this._explosionLight) {
+        this._explosionLight.intensity = (1 - p) * 9.5;
+      }
       if (this._shockTimer <= 0) {
         this._shockwaveMesh.visible = false;
         this._shockwaveMat.opacity = 0;
-        this._explosionLight.intensity = 0;
+        if (this._explosionLight) this._explosionLight.intensity = 0;
       }
     }
   }

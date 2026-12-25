@@ -4,8 +4,9 @@ import { execFileSync } from 'node:child_process';
 
 const ROOT = '/home/antigravity';
 const SRC = path.join(ROOT, 'src');
-const OUT_HTML = path.join(ROOT, 'VANGUARD_FIELD_-_FPS_Militar_Indie_v2.html');
-const VF_APP_VERSION = '6.0.0';
+const OUT_HTML = path.join(ROOT, 'index.html');
+const OUT_HTML_LEGACY = path.join(ROOT, 'VANGUARD_FIELD_-_FPS_Militar_Indie_v2.html');
+const VF_APP_VERSION = '6.1.0';
 
 const read = (p) => fs.readFileSync(p, 'utf8');
 
@@ -75,8 +76,10 @@ ${moduleScript}
 `;
 
 fs.writeFileSync(OUT_HTML, html, 'utf8');
+fs.writeFileSync(OUT_HTML_LEGACY, html, 'utf8');
 
 console.log('Bundled:', OUT_HTML);
+console.log('Mirrored:', OUT_HTML_LEGACY);
 console.log('Version:', VF_APP_VERSION);
 console.log('Bytes:', Buffer.byteLength(html, 'utf8'));
 console.log('Lines:', html.split('\n').length);
