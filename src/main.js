@@ -1,0 +1,881 @@
+// ============================================================================
+// NUCLEO DEL JUEGO VANGUARD FIELD v3.0 Y BUCLE PRINCIPAL (Offline, 60+ FPS)
+// ============================================================================
+(function bootVanguardField() {
+function isMobileOrTabletDevice() {
+  const ua = navigator.userAgent || '';
+  const hasTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua);
+  const iPadOs = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  const coarseSmall = hasTouch && window.matchMedia && window.matchMedia('(pointer: coarse)').matches && Math.max(window.screen.width, window.screen.height) <= 1366;
+  return mobileUa || iPadOs || (hasTouch && coarseSmall);
+}
+if (!isMobileOrTabletDevice()) {
+  ['loading-screen', 'menu-screen', 'skins-screen', 'loadout-screen', 'hud-root', 'touch-controls', 'game-canvas'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.hidden = true;
+  });
+  const block = document.getElementById('pc-block-screen');
+  if (block) block.hidden = false;
+  return;
+}
+
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: true,
+  powerPreference: 'high-performance',
+  precision: 'highp',
+  alpha: false,
+  stencil: false,
+  depth: true
+});
+const scene = new THREE.Scene();
+const vpW = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
+const vpH = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+const camera = new THREE.PerspectiveCamera(75, vpW / Math.max(1, vpH), 0.04, 420);
+scene.add(camera);
+
+// ============================================================================
+// ESCENARIO 3D DE ARMERIA (REUTILIZA EL MISMO RENDERER WEBGL)
+// ============================================================================
+const armoryScene = new THREE.Scene();
+armoryScene.background = new THREE.Color(0x161c15);
+const armoryCamera = new THREE.PerspectiveCamera(38, vpW / Math.max(1, vpH), 0.05, 20);
+armoryCamera.position.set(0, 0.14, 1.48);
+armoryCamera.lookAt(0, -0.02, 0);
+
+const armoryHemi = new THREE.HemisphereLight(0xf6f0df, 0x262e23, 1.6);
+armoryScene.add(armoryHemi);
+const armoryKey = new THREE.DirectionalLight(0xfff0d0, 2.6);
+armoryKey.position.set(1.8, 2.2, 2.4);
+armoryScene.add(armoryKey);
+const armoryRim = new THREE.DirectionalLight(0x68b8ff, 1.4);
+armoryRim.position.set(-2.2, 1.2, -1.8);
+armoryScene.add(armoryRim);
+
+const armoryPedestal = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.62, 0.72, 0.06, 24),
+  new THREE.MeshStandardMaterial({ color: 0x22291f, roughness: 0.65, metalness: 0.42 })
+);
+armoryPedestal.position.set(0, -0.14, 0);
+armoryScene.add(armoryPedestal);
+
+const armoryRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.52, 0.56, 32),
+  new THREE.MeshBasicMaterial({ color: 0xdfa02c, side: THREE.DoubleSide })
+);
+armoryRing.rotation.x = -Math.PI * 0.5;
+armoryRing.position.set(0, -0.105, 0);
+armoryScene.add(armoryRing);
+
+const armoryHolder = new THREE.Group();
+armoryHolder.position.set(0, 0.09, 0);
+armoryScene.add(armoryHolder);
+
+const world = null;
+const staticPhysMat = null;
+const playerMat = null;
+
+const shootRay = new THREE.Raycaster();
+const tmpShotDir = new THREE.Vector3();
+const tmpStart = new THREE.Vector3();
+const tmpEnd = new THREE.Vector3();
+const tmpBotOrig = new THREE.Vector3();
+const tmpBotTarget = new THREE.Vector3();
+const tmpBotDir = new THREE.Vector3();
+const tmpBotEnd = new THREE.Vector3();
+const tmpRight = new THREE.Vector3();
+const tmpCamLook = new THREE.Vector3();
+const _hitTargets = [];
+const _wallHits = [];
+const _entityHits = [];
+
+const Game = {
+  scene,
+  camera,
+  renderer,
+  world,
+  staticPhysMat,
+  playerMat,
+  isTouch: isTouchDevice,
+  bots: [],
+  botRespawns: [],
+  elapsedTime: 0,
+  adminState: {
+    godMode: false,
+    infiniteAmmo: false,
+    noRecoil: false,
+    superSpeed: false
+  },
+  armoryPreview: {
+    active: false,
+    weaponIdx: -1,
+    isGrenade: false,
+    grenadeModel: null,
+    grenadeType: 'frag',
+    grenadeSkin: 'default',
+    yaw: 0.65,
+    pitch: 0.08
+  },
+
+  audio: new SoundEngine(),
+  gfx: new GraphicsManager(renderer, scene, camera),
+  vfx: new VFXManager(scene),
+  hud: new HUDManager(null),
+
+  applyGraphicsQuality(level) {
+    this.gfx.setQuality(level);
+  },
+
+  openArmoryGrenadePreview(type = 'frag', skinId = 'default') {
+    this.closeArmoryPreview();
+    if (typeof createThrowableModel !== 'function') return;
+    const safeType = (type === 'smoke' || type === 'molotov') ? type : 'frag';
+    const safeSkin = (safeType === 'frag' && skinId === 'navidad') ? 'navidad' : 'default';
+    const mdl = createThrowableModel(safeType, safeSkin, 1.0);
+    if (mdl.userData && typeof mdl.userData.setArmed === 'function') {
+      mdl.userData.setArmed(1);
+    }
+    while (armoryHolder.children.length > 0) armoryHolder.remove(armoryHolder.children[0]);
+    armoryHolder.rotation.set(0, 0, 0);
+    mdl.position.set(0, 0, 0);
+    mdl.rotation.set(0, 0, 0);
+    mdl.scale.set(1, 1, 1);
+    armoryHolder.add(mdl);
+    armoryHolder.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(mdl);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z, 0.25);
+    const scale = 0.36 / maxDim;
+    mdl.scale.setScalar(scale);
+    mdl.position.set(-center.x * scale, -(center.y - armoryHolder.position.y) * scale - 0.04, -center.z * scale);
+    armoryHolder.rotation.set(0.14, 0.55, 0);
+    this.armoryPreview.active = true;
+    this.armoryPreview.weaponIdx = -1;
+    this.armoryPreview.isGrenade = true;
+    this.armoryPreview.grenadeModel = mdl;
+    this.armoryPreview.grenadeType = safeType;
+    this.armoryPreview.grenadeSkin = safeSkin;
+    this.armoryPreview.yaw = 0.55;
+    this.armoryPreview.pitch = 0.14;
+  },
+
+  openArmoryPreview(idx) {
+    const safeIdx = Math.max(0, Math.min(WEAPON_SPECS.length - 1, Math.floor(Number(idx) || 0)));
+    if (this.armoryPreview.active && !this.armoryPreview.isGrenade && this.armoryPreview.weaponIdx === safeIdx) return;
+    if (this.armoryPreview.grenadeModel) {
+      armoryHolder.remove(this.armoryPreview.grenadeModel);
+      this.armoryPreview.grenadeModel = null;
+      this.armoryPreview.isGrenade = false;
+    }
+    if (this.armoryPreview.weaponIdx >= 0) {
+      this.weapons.restoreModelFromPreview(this.armoryPreview.weaponIdx);
+    }
+    const mdl = this.weapons.detachModelForPreview(safeIdx);
+    while (armoryHolder.children.length > 0) armoryHolder.remove(armoryHolder.children[0]);
+    armoryHolder.rotation.set(0, 0, 0);
+    mdl.position.set(0, 0, 0);
+    mdl.rotation.set(0, 0, 0);
+    mdl.scale.set(1, 1, 1);
+    armoryHolder.add(mdl);
+    armoryHolder.updateMatrixWorld(true);
+    // Compute bounding box only from visible weapon meshes (ignoring hidden hands & muzzle flash)
+    const box = new THREE.Box3();
+    const tmpBox = new THREE.Box3();
+    mdl.traverse((ch) => {
+      if (!ch.isMesh || !ch.visible) return;
+      let cur = ch;
+      while (cur && cur !== mdl) {
+        if (!cur.visible) return;
+        cur = cur.parent;
+      }
+      tmpBox.setFromObject(ch);
+      if (!tmpBox.isEmpty()) box.union(tmpBox);
+    });
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const scale = Math.min(0.92 / Math.max(size.x, size.z, 0.32), 0.32 / Math.max(size.y, 0.14));
+    mdl.scale.setScalar(scale);
+    mdl.position.set(-center.x * scale, -(center.y - armoryHolder.position.y) * scale, -center.z * scale);
+    // Rotate sideways so player sees the full iconic weapon silhouette
+    armoryHolder.rotation.set(0.08, -1.18, 0);
+
+    this.armoryPreview.active = true;
+    this.armoryPreview.weaponIdx = safeIdx;
+    this.armoryPreview.yaw = -1.18;
+    this.armoryPreview.pitch = 0.08;
+    if (this.armory) this.weapons.applySkin(this.armory.equippedSkin);
+  },
+
+  reframeArmoryPreview() {
+    if (!this.armoryPreview.active || this.armoryPreview.weaponIdx < 0) return;
+    const mdl = armoryHolder.children[0];
+    if (!mdl) return;
+    const prevYaw = this.armoryPreview.yaw;
+    const prevPitch = this.armoryPreview.pitch;
+    armoryHolder.rotation.set(0, 0, 0);
+    mdl.position.set(0, 0, 0);
+    mdl.rotation.set(0, 0, 0);
+    mdl.scale.set(1, 1, 1);
+    armoryHolder.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    const tmpBox = new THREE.Box3();
+    mdl.traverse((ch) => {
+      if (!ch.isMesh || !ch.visible) return;
+      let cur = ch;
+      while (cur && cur !== mdl) {
+        if (!cur.visible) return;
+        cur = cur.parent;
+      }
+      tmpBox.setFromObject(ch);
+      if (!tmpBox.isEmpty()) box.union(tmpBox);
+    });
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const scale = Math.min(0.92 / Math.max(size.x, size.z, 0.32), 0.32 / Math.max(size.y, 0.14));
+    mdl.scale.setScalar(scale);
+    mdl.position.set(-center.x * scale, -(center.y - armoryHolder.position.y) * scale, -center.z * scale);
+    armoryHolder.rotation.set(prevPitch, prevYaw, 0);
+  },
+
+  measureAimRange() {
+    tmpShotDir.set(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+    shootRay.set(camera.position, tmpShotDir);
+    shootRay.near = 0.2;
+    shootRay.far = 120;
+    _wallHits.length = 0;
+    if (this.map && this.map.wallMeshes) {
+      shootRay.intersectObjects(this.map.wallMeshes, true, _wallHits);
+    }
+    let minD = _wallHits.length ? _wallHits[0].distance : 0;
+    if (this.bots && this.bots.length) {
+      _hitTargets.length = 0;
+      for (let i = 0; i < this.bots.length; i++) {
+        const b = this.bots[i];
+        if (b && b.alive) {
+          for (let j = 0; j < b.hitMeshes.length; j++) _hitTargets.push(b.hitMeshes[j]);
+        }
+      }
+      _entityHits.length = 0;
+      if (_hitTargets.length) shootRay.intersectObjects(_hitTargets, false, _entityHits);
+      if (_entityHits.length && (minD === 0 || _entityHits[0].distance < minD)) minD = _entityHits[0].distance;
+    }
+    return minD;
+  },
+
+  closeArmoryPreview() {
+    if (!this.armoryPreview.active && this.armoryPreview.weaponIdx < 0 && !this.armoryPreview.grenadeModel) return;
+    while (armoryHolder.children.length > 0) armoryHolder.remove(armoryHolder.children[0]);
+    if (this.armoryPreview.grenadeModel) {
+      this.armoryPreview.grenadeModel = null;
+      this.armoryPreview.isGrenade = false;
+    }
+    if (this.armoryPreview.weaponIdx >= 0) {
+      this.weapons.restoreModelFromPreview(this.armoryPreview.weaponIdx);
+    }
+    this.armoryPreview.active = false;
+    this.armoryPreview.weaponIdx = -1;
+  },
+
+  clearBots() {
+    for (let i = 0; i < this.bots.length; i++) {
+      this.bots[i].dispose();
+    }
+    this.bots.length = 0;
+    this.botRespawns.length = 0;
+  },
+
+  spawnBots(count, difficulty, mode, opts = {}) {
+    this.clearBots();
+    const n = Math.max(0, Math.min(8, Math.floor(Number(count) || 0)));
+    if (n <= 0) return;
+    const allyPool = this.map.allySpawns;
+    const enemyPool = mode === 'tdm' ? this.map.enemySpawns : this.map.ffaSafeSpawns;
+
+    const pickClass = (i, isBoss) => {
+      if (isBoss) return 'breacher';
+      const r = i % 4;
+      if (r === 1) return 'breacher';
+      if (r === 3) return 'sniper';
+      return 'assault';
+    };
+
+    if (mode === 'tdm') {
+      const allies = Math.max(1, Math.floor(n / 2));
+      const enemies = Math.max(2, n - allies + 1);
+      for (let i = 0; i < allies; i++) {
+        const sp = allyPool[(i + 1) % allyPool.length];
+        const b = new Bot(this, i + 1, 'ally', difficulty, sp, pickClass(i, false), false);
+        b.reset(sp);
+        this.bots.push(b);
+      }
+      for (let i = 0; i < enemies; i++) {
+        const sp = enemyPool[i % enemyPool.length];
+        const b = new Bot(this, allies + i + 1, 'enemy', difficulty, sp, pickClass(i, false), false);
+        b.reset(sp);
+        this.bots.push(b);
+      }
+    } else if (mode === 'waves') {
+      const bossWave = Boolean(opts.bossWave);
+      for (let i = 0; i < n; i++) {
+        const isBoss = bossWave && i === 0;
+        const sp = enemyPool[i % enemyPool.length];
+        const b = new Bot(this, i + 1, 'enemy', difficulty, sp, pickClass(i, isBoss), isBoss);
+        b.reset(sp);
+        this.bots.push(b);
+      }
+    } else {
+      for (let i = 0; i < n; i++) {
+        const sp = enemyPool[i % enemyPool.length];
+        const b = new Bot(this, i + 1, 'enemy', difficulty, sp, pickClass(i, false), false);
+        b.reset(sp);
+        this.bots.push(b);
+      }
+    }
+  },
+
+  scheduleBotRespawn(bot, delaySec = 2.5) {
+    if (!bot) return;
+    this.botRespawns.push({ bot, timer: delaySec });
+  },
+
+  throwPlayerGrenade(type, isXmas) {
+    if (!this.player || !this.player.alive || !this.grenades) return false;
+    const armory = this.armory;
+    const safeType = (type === 'smoke' || type === 'molotov' || type === 'frag')
+      ? type
+      : ((armory && armory.equippedGrenade) || 'frag');
+    const useXmas = (typeof isXmas === 'boolean')
+      ? isXmas
+      : Boolean(safeType === 'frag' && armory && armory.grenadeSkin === 'navidad');
+    const safeSkin = (safeType === 'frag' && useXmas) ? 'navidad' : 'default';
+    camera.getWorldDirection(tmpCamLook);
+    const origin = this.player.getEyePosition();
+    origin.x += tmpCamLook.x * 0.48;
+    origin.y += tmpCamLook.y * 0.48 - 0.08;
+    origin.z += tmpCamLook.z * 0.48;
+    const dir = { x: tmpCamLook.x, y: Math.min(0.85, tmpCamLook.y + 0.16), z: tmpCamLook.z };
+    this.grenades.throwGrenade(origin, dir, 17.5, this.player, false, safeType, safeSkin);
+    return true;
+  },
+
+  clearDynamicProps() {
+    if (this.map && typeof this.map.clearDynamicProps === 'function') {
+      this.map.clearDynamicProps();
+    }
+    if (this.grenades && typeof this.grenades.clear === 'function') {
+      this.grenades.clear();
+    }
+  },
+
+  adminSpawn(kind) {
+    if (!this.player || !this.player.body || !this.map) return false;
+    camera.getWorldDirection(tmpCamLook);
+    const lenXZ = Math.hypot(tmpCamLook.x, tmpCamLook.z) || 1;
+    const fx = tmpCamLook.x / lenXZ;
+    const fz = tmpCamLook.z / lenXZ;
+    const maxB = (this.map.bounds || 29) - 1.6;
+    const px = this.player.body.position.x;
+    const pz = this.player.body.position.z;
+    const sx = Math.max(-maxB, Math.min(maxB, px + fx * 4.2));
+    const sz = Math.max(-maxB, Math.min(maxB, pz + fz * 4.2));
+    const pFootY = this.player.body.position.y - (this.player.radius || 0.40);
+    const gy = this.map.getGroundHeight ? this.map.getGroundHeight(sx, sz, pFootY + 0.5) : 0;
+
+    if (kind === 'crate') {
+      if (this.map.spawnDynamicCrate) {
+        this.map.spawnDynamicCrate(sx, gy, sz, 1.0);
+        return true;
+      }
+      return false;
+    }
+    if (kind === 'medkit' || kind === 'ammo') {
+      if (this.map.spawnDynamicPickup) {
+        this.map.spawnDynamicPickup(kind, sx, gy, sz);
+        return true;
+      }
+      return false;
+    }
+
+    if (kind === 'dummy' || kind === 'enemy' || kind === 'boss' || kind === 'ally') {
+      const nextId = this.bots.reduce((m, b) => Math.max(m, (b && b.id) || 0), 0) + 1;
+      const isBoss = kind === 'boss';
+      const team = kind === 'ally' ? 'ally' : 'enemy';
+      const diff = (this.match && this.match.difficulty) || 'normal';
+      const cls = isBoss ? 'breacher' : (kind === 'dummy' ? 'assault' : (nextId % 3 === 0 ? 'sniper' : 'assault'));
+      const sp = new THREE.Vector3(sx, gy + 0.9, sz);
+      const b = new Bot(this, nextId, team, diff, sp, cls, isBoss);
+      b.reset(sp);
+      if (kind === 'dummy') {
+        b.isDummy = true;
+        b.name = 'DIANA #' + nextId;
+        b.yaw = Math.atan2(px - sx, pz - sz);
+        if (b.visual && b.visual.root) b.visual.root.rotation.y = b.yaw;
+      } else {
+        b.isDummy = false;
+      }
+      this.bots.push(b);
+      return true;
+    }
+    return false;
+  },
+
+  firePlayerWeapon(spec, adsAlpha) {
+    if (this.squadDirector && this.player && this.player.body) {
+      this.squadDirector.notifyGunfire('ally', this.player.body.position, true);
+    }
+    const spread = spec.spread + (spec.adsSpread - spec.spread) * adsAlpha;
+    const crouchMul = this.player.isCrouching ? 0.72 : 1.0;
+    const effSpread = spread * crouchMul;
+
+    _hitTargets.length = 0;
+    const isTdm = this.match.mode === 'tdm';
+    for (let i = 0; i < this.bots.length; i++) {
+      const b = this.bots[i];
+      if (!b.alive) continue;
+      if (isTdm && (b.team === 'ally' || b.inOwnSafeZone)) continue;
+      for (let j = 0; j < b.hitMeshes.length; j++) _hitTargets.push(b.hitMeshes[j]);
+    }
+
+    let hitAny = false;
+    let hitHead = false;
+    let killedAny = false;
+
+    for (let p = 0; p < spec.pellets; p++) {
+      tmpShotDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
+      tmpShotDir.x += (Math.random() - 0.5) * effSpread * 2;
+      tmpShotDir.y += (Math.random() - 0.5) * effSpread * 2;
+      tmpShotDir.z += (Math.random() - 0.5) * effSpread * 2;
+      tmpShotDir.normalize();
+
+      shootRay.set(camera.position, tmpShotDir);
+      shootRay.near = 0.1;
+      shootRay.far = 110;
+
+      _wallHits.length = 0;
+      shootRay.intersectObjects(this.map.wallMeshes, true, _wallHits);
+      const wallDist = _wallHits.length ? _wallHits[0].distance : 110;
+
+      _entityHits.length = 0;
+      if (_hitTargets.length > 0) {
+        shootRay.intersectObjects(_hitTargets, false, _entityHits);
+      }
+
+      tmpRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+      tmpStart.copy(camera.position)
+        .addScaledVector(tmpShotDir, 0.72)
+        .addScaledVector(tmpRight, adsAlpha > 0.6 ? 0.0 : 0.14);
+      tmpStart.y -= adsAlpha > 0.6 ? 0.06 : 0.10;
+
+      if (_entityHits.length && _entityHits[0].distance < wallDist) {
+        const hit = _entityHits[0];
+        const isHead = hit.object.userData.hitZone === 'head';
+        const dmg = spec.damage * (isHead ? (spec.headshotMul || 2.0) : 1.0);
+        const bot = hit.object.userData.bot;
+        if (bot) {
+          const killed = bot.takeDamage(dmg, this.player, isHead);
+          hitAny = true;
+          if (isHead) hitHead = true;
+          if (killed) killedAny = true;
+        }
+        const nrm = hit.face ? hit.face.normal : null;
+        this.vfx.spawnImpact(hit.point, true, this.gfx.vfxScale, nrm);
+        this.vfx.spawnTracer(tmpStart, hit.point, isHead ? 0xffd166 : 0xf4cf84);
+      } else if (_wallHits.length) {
+        const wHit = _wallHits[0];
+        const nrm = wHit.face ? wHit.face.normal : null;
+        this.vfx.spawnImpact(wHit.point, false, this.gfx.vfxScale, nrm);
+        this.vfx.spawnTracer(tmpStart, wHit.point, 0xf4cf84);
+      } else {
+        tmpEnd.copy(camera.position).addScaledVector(tmpShotDir, 60);
+        this.vfx.spawnTracer(tmpStart, tmpEnd, 0xf4cf84);
+      }
+    }
+
+    if (hitAny) {
+      if (killedAny) {
+        this.audio.playKill(hitHead);
+        this.hud.showHitmarker('kill');
+      } else {
+        this.audio.playHit(hitHead);
+        this.hud.showHitmarker(hitHead ? 'head' : 'normal');
+      }
+    }
+  },
+
+  fireBotWeapon(bot, target) {
+    if (this.squadDirector) {
+      this.squadDirector.notifyGunfire(bot.team, bot.pos, false);
+    }
+    tmpBotOrig.set(bot.pos.x, (bot.groundY || 0) + (bot.isBoss ? 1.88 : 1.52), bot.pos.z);
+    const pEye = (this.player && this.player.eyeOffset) ? this.player.eyeOffset : 1.18;
+    const tY = target.isPlayer ? target.pos.y + pEye - 0.14 : (((target.ent && target.ent.groundY) || 0) + 1.35);
+    tmpBotTarget.set(target.pos.x, tY, target.pos.z);
+    tmpBotDir.copy(tmpBotTarget).sub(tmpBotOrig).normalize();
+    const sp = bot.cfg.spread;
+    tmpBotDir.x += (Math.random() - 0.5) * sp * 2;
+    tmpBotDir.y += (Math.random() - 0.5) * sp * 1.4;
+    tmpBotDir.z += (Math.random() - 0.5) * sp * 2;
+    tmpBotDir.normalize();
+
+    const dist = tmpBotOrig.distanceTo(tmpBotTarget);
+    const rawHit = Math.max(0.14, (1 - dist * 0.017 - sp * 4.2) * (bot.cfg.hitScale || 1.0));
+    const slideEvade = (target.isPlayer && this.player && this.player.isSliding) ? 0.18 : 0;
+    const hitChance = Math.max(0.08, Math.min(0.92, rawHit - slideEvade));
+    tmpBotEnd.copy(tmpBotOrig).addScaledVector(tmpBotDir, dist);
+    this.vfx.spawnTracer(tmpBotOrig, tmpBotEnd, bot.isBoss ? 0xff7b54 : 0xe9c46a);
+
+    if (Math.random() < hitChance) {
+      if (target.isPlayer) {
+        this.player.damage(bot.cfg.dmg, bot.pos, bot.name, bot.weaponId || 'VX-47', false);
+      } else if (target.ent && typeof target.ent.takeDamage === 'function') {
+        target.ent.takeDamage(bot.cfg.dmg, bot, false);
+      }
+    }
+  }
+};
+
+// Complete circular references
+armoryScene.environment = scene.environment;
+Game.hud.game = Game;
+Game.map = createMilitaryMap(scene, world, renderer, staticPhysMat, isTouchDevice);
+Game.arena = Game.map;
+Game.armory = new ArmoryManager(Game);
+Game.grenades = new GrenadeSystem(Game);
+Game.squadDirector = new SquadDirector(Game);
+Game.match = new MatchManager(Game);
+Game.player = new PlayerController(Game);
+Game.weapons = new WeaponSystem(camera, Game);
+if (Game.armory && Array.isArray(Game.armory.equippedOptics)) {
+  for (let i = 0; i < WEAPON_SPECS.length; i++) {
+    Game.weapons.setWeaponOptic(i, Game.armory.getOpticId(i));
+  }
+}
+Game.weapons.applySkin(Game.armory.equippedSkin);
+Game.ui = new SettingsAndMenuUI(Game);
+
+const handleViewportResize = () => {
+  if (Game.gfx && Game.gfx.onResize) Game.gfx.onResize();
+  const vv = window.visualViewport;
+  const w = Math.max(1, Math.round((vv && vv.width) || window.innerWidth));
+  const h = Math.max(1, Math.round((vv && vv.height) || window.innerHeight));
+  armoryCamera.aspect = w / h;
+  armoryCamera.updateProjectionMatrix();
+};
+window.addEventListener('resize', handleViewportResize);
+window.addEventListener('orientationchange', () => {
+  handleViewportResize();
+  setTimeout(handleViewportResize, 150);
+});
+document.addEventListener('fullscreenchange', handleViewportResize);
+document.addEventListener('webkitfullscreenchange', handleViewportResize);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', handleViewportResize);
+}
+
+// Lightweight verification hooks
+window.__VF_GAME__ = {
+  get version() { return VF_APP_VERSION; },
+  get drawCalls() { return renderer.info.render.calls; },
+  get triangles() { return renderer.info.render.triangles; },
+  get weaponId() { return Game.weapons.spec.id; },
+  get matchState() { return Game.match.state; },
+  get matchMode() { return Game.match.mode; },
+  get playerHp() { return Game.player.hp; },
+  get playerAlive() { return Game.player.alive; },
+  get playerSpeed() { return Game.player.speedNorm; },
+  get playerPos() {
+    const p = Game.player.body.position;
+    return { x: p.x, y: p.y, z: p.z };
+  },
+  get inSafeZone() { return Game.player.inOwnSafeZone; },
+  get coins() { return Game.armory.coins; },
+  get equippedSkin() { return Game.armory.equippedSkin; },
+  get loadout() { return Game.weapons.loadout.slice(); },
+  get botCount() { return Game.bots.length; },
+  get botsInfo() { return Game.bots.map((b) => ({ id: b.id, team: b.team, cls: b.botClass, x: +b.pos.x.toFixed(2), z: +b.pos.z.toFixed(2), alive: b.alive })); },
+  switchWeapon(idx) { Game.weapons.switchTo(idx); },
+  switchSlot(slot) { Game.weapons.switchSlot(slot); },
+  applySkin(id) { return Game.armory.equipSkin(id); },
+  equipOptic(wIdx, opticId) {
+    const r = Game.armory.equipOptic(wIdx, opticId);
+    if (Game.armoryPreview.active && Game.armoryPreview.weaponIdx === wIdx) Game.reframeArmoryPreview();
+    if (Game.ui && Game.ui._updateArmoryOpticLabel) Game.ui._updateArmoryOpticLabel();
+    return r;
+  },
+  getWeaponOptic(wIdx) { return Game.weapons.getWeaponOptic(wIdx); },
+  setAds(flag) {
+    if (Game.player) Game.player.touchAiming = Boolean(flag);
+    if (flag && Game.weapons) Game.weapons.adsAlpha = 1.0;
+  },
+  setArmoryYaw(y) {
+    if (Game.armoryPreview) Game.armoryPreview.yaw = Number(y) || 0;
+  },
+  setPlayerPose(x, z, yaw = 0, pitch = 0, forceY = undefined) {
+    if (!Game.player || !Game.player.body) return;
+    const gy = Number.isFinite(forceY) ? forceY : (Game.map && Game.map.getGroundHeight ? Game.map.getGroundHeight(x, z, 6.5) : 0);
+    Game.player.body.position.set(x, gy + (Game.player.radius || 0.40), z);
+    Game.player.body.velocity.set(0, 0, 0);
+    Game.player.yaw = yaw;
+    Game.player.pitch = pitch;
+    Game.player.syncCamera();
+  },
+  openArmory(idx = 0) {
+    Game.ui._armoryWeaponIdx = idx;
+    Game.ui.openArmory();
+  },
+  confirmLoadout(a, b) {
+    Game.match.confirmLoadout([a, b]);
+  },
+  startSolo(mode = 'ffa') {
+    Game.ui.hideAllScreens();
+    Game.match.startMatch({ mode, difficulty: 'normal', botCount: 6 });
+  },
+  startAdmin() {
+    Game.ui.hideAllScreens();
+    Game.match.startMatch({ mode: 'admin', difficulty: 'normal', botCount: 0 });
+  },
+  equipGrenade(type) {
+    return Game.armory ? Game.armory.equipGrenade(type) : null;
+  },
+  equipGrenadeSkin(skin) {
+    return Game.armory ? Game.armory.equipGrenadeSkin(skin) : null;
+  },
+  throwGrenade() {
+    return Game.player ? Game.player.throwGrenade() : false;
+  },
+  openAdminPanel(flag) {
+    const p = document.getElementById('admin-panel');
+    if (p) p.hidden = !flag;
+    return p ? !p.hidden : false;
+  },
+  adminSpawn(kind) {
+    return Game.adminSpawn(kind);
+  },
+  get adminState() { return Game.adminState; },
+  get equippedGrenade() { return Game.armory ? Game.armory.equippedGrenade : 'frag'; },
+  get grenadeSkin() { return Game.armory ? Game.armory.grenadeSkin : 'default'; },
+  startTeam(botCount = 6) {
+    Game.ui.hideAllScreens();
+    Game.match.startMatch({ mode: 'tdm', difficulty: 'normal', botCount });
+  },
+  killPlayer() {
+    if (Game.player && Game.player.alive) {
+      Game.player.damage(999, null, 'HOSTIL', 'SR-90', true);
+    }
+  },
+  cycleSpectate() {
+    if (Game.player && Game.player.cycleSpectateTarget) return Game.player.cycleSpectateTarget();
+    return null;
+  },
+  get spectating() { return Boolean(Game.player && Game.player.spectating); },
+  get round() { return Game.match ? Game.match.round : 1; },
+  get scoreBlue() { return Game.match ? Game.match.scoreBlue : 0; },
+  get scoreRed() { return Game.match ? Game.match.scoreRed : 0; },
+  get eyeY() { return Game.player && Game.player.body ? +(Game.player.body.position.y + Game.player.eyeOffset).toFixed(2) : 0; },
+  get botEyeY() {
+    const b = Game.bots && Game.bots.find(x => x && x.alive);
+    return b ? +((b.groundY || 0) + (b.isBoss ? 1.88 : 1.52)).toFixed(2) : null;
+  },
+  get playerFootY() { return Game.player && Game.player.body ? +(Game.player.body.position.y - Game.player.radius).toFixed(2) : 0; },
+  forceRoundEnd(blueWon = true) {
+    if (Game.match && Game.match.mode === 'tdm' && Game.match.finishRound) {
+      Game.match.finishRound(blueWon, 'test');
+    }
+  },
+  botTactics() {
+    const sd = Game.squadDirector;
+    const ng = Game.map && Game.map.navGraph;
+    return {
+      playbooks: sd ? { ally: sd.playbooks.ally, enemy: sd.playbooks.enemy } : null,
+      intel: sd ? {
+        ally: { active: sd.intel.ally.active, nodeId: sd.intel.ally.nodeId, priority: sd.intel.ally.priority, timer: +sd.intel.ally.timer.toFixed(1) },
+        enemy: { active: sd.intel.enemy.active, nodeId: sd.intel.enemy.nodeId, priority: sd.intel.enemy.priority, timer: +sd.intel.enemy.timer.toFixed(1) }
+      } : null,
+      bots: (Game.bots || []).map((b) => ({
+        id: b.id, team: b.team, role: b.role, lane: b.lane, tactic: b.tacticState,
+        goal: b.goalNode, goalZone: (ng && b.goalNode >= 0 && ng.nodes[b.goalNode]) ? ng.nodes[b.goalNode].zone : null,
+        cur: b.curNode, x: +b.pos.x.toFixed(1), z: +b.pos.z.toFixed(1), y: +(b.groundY || 0).toFixed(1),
+        alive: b.alive, hp: Math.round(b.hp), hasLoS: Boolean(b._target && b._target.hasLoS),
+        targetIsBot: Boolean(b._target && b._target.ent && !b._target.isPlayer),
+        heard: +(b.heardTimer || 0).toFixed(1)
+      }))
+    };
+  },
+  get aimAssistState() {
+    const p = Game.player;
+    return p ? {
+      enabled: Boolean(p.aimAssist),
+      level: p.aimAssistLevel || (p.aimAssist ? 'max' : 'off'),
+      active: Boolean(p._aaActive),
+      targetId: p._aaTargetId,
+      angDeg: p._aaAngDeg,
+      dist: p._aaDist,
+      yaw: +p.yaw.toFixed(4),
+      pitch: +p.pitch.toFixed(4)
+    } : null;
+  },
+  get pickupsInfo() {
+    if (!Game.map || !Game.map.pickups) return [];
+    return Game.map.pickups.map((pk) => ({
+      type: pk.type,
+      x: +pk.position.x.toFixed(2),
+      y: +pk.position.y.toFixed(2),
+      z: +pk.position.z.toFixed(2),
+      active: Boolean(pk.active)
+    }));
+  },
+  get playerHp() {
+    return Game.player ? Game.player.hp : null;
+  },
+  get reserveAmmo() {
+    if (!Game.weapons) return null;
+    const i = Game.weapons.activeIdx;
+    return {
+      idx: i,
+      ammo: Game.weapons.ammo[i],
+      reserve: Game.weapons.reserve[i]
+    };
+  },
+  damagePlayer(amt) {
+    if (!Game.player) return false;
+    Game.player.hp = Math.max(1, Game.player.hp - (Number(amt) || 0));
+    return Game.player.hp;
+  },
+  spendAmmo(n = 30) {
+    if (!Game.weapons) return false;
+    const i = Game.weapons.activeIdx;
+    Game.weapons.reserve[i] = Math.max(0, Game.weapons.reserve[i] - (Number(n) || 0));
+    return Game.weapons.reserve[i];
+  },
+  setAimAssistLevel(lvl) {
+    const norm = (lvl === 'off' || lvl === 'medium' || lvl === 'max') ? lvl : 'max';
+    if (Game.ui && Game.ui.settings) {
+      Game.ui.settings.aimAssist = norm;
+      if (Game.ui._saveSettings) Game.ui._saveSettings();
+      if (Game.ui._applySettings) Game.ui._applySettings();
+    } else if (Game.player) {
+      Game.player.aimAssistLevel = norm;
+      Game.player.aimAssist = norm !== 'off';
+    }
+    return norm;
+  },
+  get audioState() {
+    const a = Game.audio;
+    return a ? {
+      unlocked: Boolean(a.ctx),
+      hasShotBus: Boolean(a._shotBus),
+      hasSatShaper: Boolean(a._satShaper),
+      hasReverb: Boolean(a._reverbSend && a._reverbConv),
+      hasBlastBuf: Boolean(a._blastBuf),
+      state: a.ctx ? a.ctx.state : 'uninit'
+    } : null;
+  },
+  testShotAudio(weaponId = 'VX-47', isBot = false) {
+    if (Game.audio && Game.audio.playShot) {
+      Game.audio.playShot(weaponId, isBot, isBot ? { x: 18, y: 1.5, z: -40 } : null);
+      return true;
+    }
+    return false;
+  }
+};
+
+// Start cinematic loading screen -> Main Menu
+Game.ui.runLoadingSequence(() => {
+  Game.audio.playBootChime();
+});
+
+// Main 60+ FPS render loop
+let lastTime = performance.now();
+let menuOrbit = 0;
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
+  lastTime = now;
+  const elapsed = now * 0.001;
+  Game.elapsedTime = elapsed;
+
+  if (Game.armoryPreview.active) {
+    Game.armoryPreview.yaw += dt * (Game.armoryPreview.isGrenade ? 0.65 : 0.42);
+    armoryHolder.rotation.set(Game.armoryPreview.pitch, Game.armoryPreview.yaw, 0);
+    if (Game.armoryPreview.grenadeModel && Game.armoryPreview.grenadeModel.userData && typeof Game.armoryPreview.grenadeModel.userData.update === 'function') {
+      Game.armoryPreview.grenadeModel.userData.update(elapsed);
+    }
+    renderer.render(armoryScene, armoryCamera);
+    return;
+  }
+
+  Game.gfx.update(dt, elapsed);
+
+  const st = Game.match.state;
+  const isActiveMatch = (st === 'playing' || st === 'countdown' || st === 'loadout' || st === 'round_end');
+
+  if (isActiveMatch) {
+    Game.match.update(dt);
+    if (Game.player.spectating) {
+      if (Game.player.updateSpectatorCamera) Game.player.updateSpectatorCamera(dt);
+      if (Game.weapons && Game.weapons.pivot) Game.weapons.pivot.visible = false;
+    } else {
+      if (Game.weapons && Game.weapons.pivot) Game.weapons.pivot.visible = true;
+      Game.player.update(dt);
+      if (st === 'playing' && !Game.player.alive && Game.player.freezeDeadBody) {
+        Game.player.freezeDeadBody();
+      }
+      Game.player.syncCamera();
+    }
+
+    Game.audio.setListener(Game.player.body.position, Game.player.yaw);
+
+    if (st !== 'loadout' && !Game.player.spectating) {
+      Game.weapons.update(
+        dt,
+        Game.player.isFiring(),
+        Game.player.isAiming(),
+        Game.player.strafeInput,
+        Game.player.speedNorm,
+        Game.player.isGrounded,
+        Game.player.isCrouching,
+        Game.player.isSliding
+      );
+    }
+
+    if (st === 'playing' && Game.squadDirector) {
+      Game.squadDirector.update(dt, Game.bots, Game.player, Game.match.mode);
+    }
+    for (let i = 0; i < Game.bots.length; i++) {
+      Game.bots[i].update(dt, Game.bots);
+    }
+    for (let i = Game.botRespawns.length - 1; i >= 0; i--) {
+      Game.botRespawns[i].timer -= dt;
+      if (Game.botRespawns[i].timer <= 0) {
+        const b = Game.botRespawns[i].bot;
+        const mode = Game.match.mode;
+        if (mode !== 'tdm') {
+          const sp = Game.map.pickSpawn(b.team === 'ally' ? 'blue' : 'red', mode, [Game.player.body.position]);
+          b.reset(sp);
+        }
+        Game.botRespawns.splice(i, 1);
+      }
+    }
+
+    Game.grenades.update(dt);
+    Game.map.update(dt, elapsed, st === 'playing' ? Game.player : null, Game.audio, Game.weapons);
+    Game.vfx.update(dt, camera);
+    if (st !== 'loadout') Game.hud.update(dt, Game);
+  } else {
+    menuOrbit += dt * 0.10;
+    camera.position.set(Math.sin(menuOrbit) * 66.0, 26.0, Math.cos(menuOrbit) * 66.0);
+    camera.lookAt(0, 3.0, -4.0);
+    if (Game.map && Game.map.update) {
+      Game.map.update(dt, elapsed, null, null, null);
+    }
+  }
+
+  Game.gfx.beforeRender(isActiveMatch);
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(animate);
+})();
