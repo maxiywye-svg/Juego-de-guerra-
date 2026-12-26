@@ -35,6 +35,7 @@ export class SettingsAndMenuUI {
     this._bindAdminPanel();
     this._bindSocial();
     this._bindChat();
+    this._bindMultiplayerLobby();
     this._bindGlobalKeys();
     this._applySettings();
     this._initRangeFallback();
@@ -149,7 +150,7 @@ export class SettingsAndMenuUI {
     const ids = [
       'loading-screen', 'menu-screen', 'skins-screen', 'loadout-screen',
       'match-config-screen', 'settings-screen', 'pause-screen', 'gameover-screen',
-      'mp-soon-screen', 'social-screen'
+      'mp-lobby-screen', 'social-screen'
     ];
     for (const id of ids) {
       const el = vfEl(id);
@@ -168,7 +169,13 @@ export class SettingsAndMenuUI {
       this.game.closeArmoryPreview();
     }
     if (id === 'menu-screen') {
-      if (this.game.match && this.game.match.state !== 'playing') this.game.match.state = 'menu';
+      if (this.game.online && typeof this.game.online.disconnect === 'function') {
+        this.game.online.disconnect();
+      }
+      if (this.game.match) {
+        this.game.match.isOnline = false;
+        if (this.game.match.state !== 'playing') this.game.match.state = 'menu';
+      }
       if (this.game.hud) this.game.hud.setVisible(false);
       this.setTouchGameplayVisible(false);
       if (this.game.armory) this.game.armory.syncUI();
@@ -319,8 +326,8 @@ export class SettingsAndMenuUI {
     const on = (id, fn) => { const el = vfEl(id); if (el) el.addEventListener('click', fn); };
     on('btn-play-solo', () => this.showScreen('match-config-screen'));
     on('btn-open-skins', () => this.openArmory());
-    on('btn-open-multiplayer', () => this.showScreen('mp-soon-screen'));
-    on('btn-close-mp-soon', () => this.showScreen('menu-screen'));
+    on('btn-open-multiplayer', () => this.openMultiplayerLobby());
+    on('btn-close-mp-lobby', () => this.showScreen('menu-screen'));
     on('btn-open-settings', () => {
       this._returnScreen = 'menu-screen';
       this.showScreen('settings-screen');
@@ -1009,6 +1016,11 @@ export class SettingsAndMenuUI {
           this.showScreen('menu-screen');
           return;
         }
+        const mpl = vfEl('mp-lobby-screen');
+        if (mpl && !mpl.hidden) {
+          this.showScreen('menu-screen');
+          return;
+        }
         const chatP = vfEl('mp-chat-panel');
         if (chatP && !chatP.hidden) {
           chatP.hidden = true;
@@ -1581,11 +1593,11 @@ export class SettingsAndMenuUI {
     on('btn-social-match-join', () => {
       const m = this._viewingFriendMatch;
       if (!m) return;
-      const label = m.roomCode ? `Sala ${m.roomCode}` : (m.mapTitle || 'Partida');
-      this.showScreen('mp-soon-screen');
-      if (this.game.hud && this.game.hud.showToast) {
-        this.game.hud.showToast(`${label} lista (Multijugador próximamente)`, false, 2.5);
-      }
+      this.openMultiplayerLobby({
+        roomCode: m.roomCode || '',
+        mapId: m.mapId || 'de_polvo',
+        mode: m.mode === 'ffa' ? 'ffa' : 'tdm'
+      });
     });
 
     this._setSocialTab('friends');
@@ -1814,10 +1826,11 @@ export class SettingsAndMenuUI {
             if (!social) return;
             const res = await social.respondRoomInvite(inv.id, true);
             if (res.ok) {
-              this.showScreen('mp-soon-screen');
-              if (this.game.hud && this.game.hud.showToast) {
-                this.game.hud.showToast(`Sala ${inv.roomCode || ''} seleccionada (Multijugador próximamente)`, false, 2.5);
-              }
+              this.openMultiplayerLobby({
+                roomCode: inv.roomCode || '',
+                mapId: inv.mapId || 'de_polvo',
+                mode: inv.mode === 'ffa' ? 'ffa' : 'tdm'
+              });
             }
           }));
           actions.appendChild(makeBtn('DESCARTAR', 'btn-ghost', async () => {
@@ -1972,6 +1985,229 @@ export class SettingsAndMenuUI {
       list.removeChild(list.firstChild);
     }
     list.scrollTop = list.scrollHeight;
+  }
+
+  /* ----- Online Multiplayer Lobby UI ----- */
+  _makeRoomCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = 'VF-';
+    for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+
+  _bindMultiplayerLobby() {
+    this._mpMode = 'tdm';
+    this._mpFeedbackTimer = 0;
+    const on = (id, fn) => { const el = vfEl(id); if (el) el.addEventListener('click', fn); };
+
+    document.querySelectorAll('#mp-lobby-screen [data-mpmode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._mpMode = btn.dataset.mpmode === 'ffa' ? 'ffa' : 'tdm';
+        document.querySelectorAll('#mp-lobby-screen [data-mpmode]').forEach((b) => {
+          b.classList.toggle('is-active', b.dataset.mpmode === this._mpMode);
+        });
+      });
+    });
+
+    on('btn-mp-new-code', () => {
+      const inp = vfEl('mp-room-code');
+      if (inp) inp.value = this._makeRoomCode();
+    });
+
+    on('btn-mp-copy-code', () => {
+      const inp = vfEl('mp-room-code');
+      const code = (inp && inp.value.trim().toUpperCase()) || '';
+      if (!code) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(
+          () => this._showMpLobbyFeedback(`Código copiado: ${code}`, false),
+          () => this._showMpLobbyFeedback(`Sala: ${code}`, false)
+        );
+      } else {
+        this._showMpLobbyFeedback(`Sala: ${code}`, false);
+      }
+    });
+
+    on('btn-mp-save-endpoint', () => {
+      const inp = vfEl('mp-endpoint-input');
+      if (!inp || !this.game.online) return;
+      const res = this.game.online.setCustomEndpoint(inp.value);
+      this._showMpLobbyFeedback(res.message || 'Guardado.', !res.ok);
+      this._syncMpServerStatus();
+    });
+
+    on('btn-mp-connect', async () => {
+      const online = this.game.online;
+      if (!online) return;
+      await online.loadConfig();
+      const codeInp = vfEl('mp-room-code');
+      const mapSel = vfEl('mp-map-select');
+      const roomCode = ((codeInp && codeInp.value) || this._makeRoomCode()).toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || 'PUBLIC-1';
+      if (codeInp) codeInp.value = roomCode;
+      const mapId = (mapSel && mapSel.value) || 'de_polvo';
+      const mode = this._mpMode === 'ffa' ? 'ffa' : 'tdm';
+
+      if (!online.isServerConfigured) {
+        this._showMpLobbyFeedback('Servidor online aún no publicado. Pega una URL wss:// abajo o usa "SALA CON BOTS".', true);
+        const det = vfEl('mp-server-advanced');
+        if (det) det.open = true;
+        this._syncMpServerStatus();
+        return;
+      }
+
+      const res = online.connectAndJoin({ roomCode, mode, mapId });
+      if (!res.ok) {
+        this._showMpLobbyFeedback(res.message || 'No se pudo conectar.', true);
+        return;
+      }
+      this.enterFullscreen();
+      this.hideAllScreens();
+      if (this.game.match) {
+        this.game.match.startMatch({
+          mode: res.mode,
+          mapId: res.mapId,
+          online: true,
+          roomCode: res.roomCode
+        });
+      }
+    });
+
+    on('btn-mp-practice-room', () => {
+      const codeInp = vfEl('mp-room-code');
+      const mapSel = vfEl('mp-map-select');
+      const roomCode = ((codeInp && codeInp.value) || this._makeRoomCode()).toUpperCase().slice(0, 16);
+      const mapId = (mapSel && mapSel.value) || 'de_polvo';
+      const mode = this._mpMode === 'ffa' ? 'ffa' : 'tdm';
+      if (this.game.social) this.game.social.activeRoom = roomCode;
+      this.enterFullscreen();
+      this.hideAllScreens();
+      if (this.game.match) {
+        this.game.match.startMatch({
+          mode,
+          difficulty: this.matchConfig.difficulty || 'normal',
+          botCount: this.matchConfig.botCount || 6,
+          mapId,
+          online: false,
+          roomCode
+        });
+      }
+    });
+
+    if (this.game.online && typeof this.game.online.onStatus === 'function') {
+      this.game.online.onStatus(() => this._syncMpServerStatus());
+    }
+    if (this.game.social && typeof this.game.social.subscribe === 'function') {
+      this.game.social.subscribe((snap) => this._renderLobbyFriends(snap));
+    }
+  }
+
+  openMultiplayerLobby(opts = {}) {
+    this.showScreen('mp-lobby-screen');
+    const codeInp = vfEl('mp-room-code');
+    if (codeInp) {
+      codeInp.value = opts.roomCode ? String(opts.roomCode).toUpperCase().slice(0, 16) : (codeInp.value || this._makeRoomCode());
+    }
+    if (opts.mode === 'ffa' || opts.mode === 'tdm') {
+      this._mpMode = opts.mode;
+      document.querySelectorAll('#mp-lobby-screen [data-mpmode]').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.mpmode === this._mpMode);
+      });
+    }
+    const mapSel = vfEl('mp-map-select');
+    if (mapSel && opts.mapId) {
+      mapSel.value = opts.mapId;
+    }
+    const epInp = vfEl('mp-endpoint-input');
+    if (epInp && this.game.online && document.activeElement !== epInp) {
+      epInp.value = this.game.online.getEndpoint();
+    }
+    if (this.game.online) {
+      this.game.online.loadConfig().then(() => {
+        this._syncMpServerStatus();
+        if (epInp && document.activeElement !== epInp) epInp.value = this.game.online.getEndpoint();
+      }).catch(() => {});
+    }
+    this._syncMpServerStatus();
+    if (this.game.social && typeof this.game.social.getSnapshot === 'function') {
+      this._renderLobbyFriends(this.game.social.getSnapshot());
+    }
+  }
+
+  _syncMpServerStatus() {
+    const pill = vfEl('mp-server-status');
+    if (!pill) return;
+    const online = this.game && this.game.online;
+    const ready = Boolean(online && online.isServerConfigured);
+    const connected = Boolean(this.game && this.game.mpClient && this.game.mpClient.connected);
+    pill.classList.toggle('is-local', !ready && !connected);
+    pill.textContent = connected ? 'Conectado' : (ready ? 'Servidor listo' : 'Sin servidor');
+  }
+
+  _showMpLobbyFeedback(message, isError = false) {
+    const el = vfEl('mp-lobby-feedback');
+    if (!el) return;
+    el.textContent = String(message || '');
+    el.classList.toggle('is-error', Boolean(isError));
+    el.hidden = !message;
+    if (this._mpFeedbackTimer) clearTimeout(this._mpFeedbackTimer);
+    if (message) {
+      this._mpFeedbackTimer = setTimeout(() => { el.hidden = true; }, 4200);
+    }
+  }
+
+  _renderLobbyFriends(snap) {
+    const list = vfEl('mp-lobby-friends');
+    if (!list || !snap) return;
+    vfClearChildren(list);
+    const friends = snap.friends || [];
+    if (!friends.length) {
+      const empty = document.createElement('div');
+      empty.className = 'social-empty';
+      empty.textContent = 'Agrega amigos desde el ícono de persona para invitarlos.';
+      list.appendChild(empty);
+      return;
+    }
+    for (const f of friends) {
+      const row = document.createElement('div');
+      row.className = 'social-row';
+      const info = document.createElement('div');
+      info.className = 'social-row-info';
+      const dot = document.createElement('span');
+      const stKey = (f.status === 'in_match' || f.status === 'online') ? f.status : 'offline';
+      dot.className = `status-dot ${stKey}`;
+      const tw = document.createElement('div');
+      tw.className = 'social-row-text';
+      const nm = document.createElement('div');
+      nm.className = 'social-row-name';
+      nm.textContent = f.username || 'Operador';
+      const sub = document.createElement('div');
+      sub.className = 'social-row-sub';
+      sub.textContent = stKey === 'in_match' ? 'En partida' : (stKey === 'online' ? 'En línea' : 'Desconectado');
+      tw.append(nm, sub);
+      info.append(dot, tw);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-sm btn-primary';
+      btn.textContent = 'INVITAR';
+      btn.addEventListener('click', async () => {
+        const codeInp = vfEl('mp-room-code');
+        const mapSel = vfEl('mp-map-select');
+        const roomCode = ((codeInp && codeInp.value) || this._makeRoomCode()).toUpperCase().slice(0, 16);
+        const mapId = (mapSel && mapSel.value) || 'de_polvo';
+        const mapTitle = (mapSel && mapSel.selectedOptions && mapSel.selectedOptions[0]) ? mapSel.selectedOptions[0].textContent : 'Polvo';
+        const res = await this.game.social.sendRoomInvite(f.uid, {
+          roomCode,
+          mapId,
+          mapTitle,
+          mode: this._mpMode === 'ffa' ? 'ffa' : 'tdm'
+        });
+        this._showMpLobbyFeedback(res.message || 'Invitación enviada.', !res.ok);
+      });
+
+      row.append(info, btn);
+      list.appendChild(row);
+    }
   }
 
   showGameOver({ won, kills, deaths, headshots, bestStreak, grenadeKills }) {

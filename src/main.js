@@ -15,6 +15,7 @@ import { MatchManager } from './match.js';
 import { SettingsAndMenuUI } from './ui.js';
 import { _raySolidBoxesDist, initWasmPhysics, isWasmPhysicsReady } from './physics.js';
 import { MultiplayerClient, MP_FEATURE_STATUS, OP_CHAT_MSG } from './net_mp.js';
+import { OnlineSessionManager } from './mp_session.js';
 import { SocialService } from './social_firebase.js';
 
 // ============================================================================
@@ -558,6 +559,9 @@ const Game = {
       if (isTdm && (b.team === 'ally' || b.inOwnSafeZone)) continue;
       for (let j = 0; j < b.hitMeshes.length; j++) _hitTargets.push(b.hitMeshes[j]);
     }
+    if (this.match.isOnline && this.online && typeof this.online.getRemoteHitMeshes === 'function') {
+      this.online.getRemoteHitMeshes(_hitTargets);
+    }
 
     let hitAny = false;
     let hitHead = false;
@@ -592,14 +596,21 @@ const Game = {
 
       if (_entityHits.length && _entityHits[0].distance < wallDist) {
         const hit = _entityHits[0];
-        const isHead = hit.object.userData.hitZone === 'head';
-        const dmg = spec.damage * (isHead ? (spec.headshotMul || 2.0) : 1.0);
-        const bot = hit.object.userData.bot;
-        if (bot) {
-          const killed = bot.takeDamage(dmg, this.player, isHead);
+        const ud = hit.object.userData || {};
+        const isHead = ud.hitZone === 'head';
+        if (ud.isRemotePlayer && this.online) {
+          this.online.notifyHit(ud.remotePlayerId, this.weapons.activeIdx, isHead, hit.distance);
           hitAny = true;
           if (isHead) hitHead = true;
-          if (killed) killedAny = true;
+        } else {
+          const dmg = spec.damage * (isHead ? (spec.headshotMul || 2.0) : 1.0);
+          const bot = ud.bot;
+          if (bot) {
+            const killed = bot.takeDamage(dmg, this.player, isHead);
+            hitAny = true;
+            if (isHead) hitHead = true;
+            if (killed) killedAny = true;
+          }
         }
         const nrm = hit.face ? hit.face.normal : null;
         this.vfx.spawnImpact(hit.point, true, this.gfx.vfxScale, nrm);
@@ -744,10 +755,14 @@ if (Game.armory && Array.isArray(Game.armory.equippedOptics)) {
   }
 }
 Game.weapons.applySkin(Game.armory.equippedSkin);
+Game.online = new OnlineSessionManager(Game);
 Game.ui = new SettingsAndMenuUI(Game);
+Game.online.loadConfig().catch(() => {});
 Game.social.init().catch(() => {});
 Game.mpClient.onMessage((msg) => {
-  if (msg && msg.op === OP_CHAT_MSG && Game.ui && typeof Game.ui.appendChatMessage === 'function') {
+  if (Game.online && typeof Game.online.handleServerMessage === 'function') {
+    Game.online.handleServerMessage(msg);
+  } else if (msg && msg.op === OP_CHAT_MSG && Game.ui && typeof Game.ui.appendChatMessage === 'function') {
     Game.ui.appendChatMessage(msg);
   }
 });
@@ -1220,6 +1235,8 @@ window.__VF_GAME__ = {
     }));
   },
   social: Game.social,
+  online: Game.online,
+  mpClient: Game.mpClient,
   sendChat(txt) {
     return Game.ui && typeof Game.ui.sendChatMessage === 'function' ? Game.ui.sendChatMessage(txt) : false;
   }
@@ -1325,6 +1342,7 @@ function animate(now) {
     }
 
     Game.grenades.update(dt);
+    if (Game.online) Game.online.update(dt);
     Game.map.update(dt, elapsed, st === 'playing' ? Game.player : null, Game.audio, Game.weapons);
     Game.vfx.update(dt, camera);
     if (st !== 'loadout') Game.hud.update(dt, Game);

@@ -3811,4 +3811,73 @@ input[type="range"] {
   .mp-chat-messages { max-height: 82px; }
 }
 
-
+/* ----- Multijugador Online Lobby ----- */
+.mp-online-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-family: var(--vf-font-mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #102416;
+  background: #4ade80;
+  border: 1px solid #86efac;
+}
+.mp-lobby-card {
+  width: min(94vw, 490px);
+  max-height: min(92vh, 660px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mp-lobby-head-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mp-lobby-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.mp-lobby-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.mp-lobby-select {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(229, 216, 184, 0.28);
+  background: rgba(12, 16, 11, 0.94);
+  color: #f4efe0;
+  font-size: 0.82rem;
+}
+.mp-lobby-select:focus {
+  outline: none;
+  border-color: #f2bc4f;
+}
+.mp-server-details {
+  border: 1px solid rgba(229, 216, 184, 0.18);
+  border-radius: 6px;
+  padding: 7px 10px;
+  background: rgba(10, 14, 9, 0.55);
+  color: #d6c9a5;
+  font-size: 0.76rem;
+}
+.mp-server-details summary {
+  cursor: pointer;
+  font-family: var(--vf-font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f2bc4f;
+}
+@media (max-width: 520px) {
+  .mp-lobby-grid { grid-template-columns: 1fr; }
+}

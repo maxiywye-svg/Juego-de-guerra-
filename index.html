@@ -119,7 +119,7 @@
 
     <div class="menu-eyebrow">V7.2 · PC Y MÓVIL · 11 MAPAS · RUST WASM</div>
     <h1 class="game-title">VANGUARD FIELD</h1>
-    <p class="menu-subtitle">11 mapas aleatorios · Física Rust WASM · Multijugador próximamente</p>
+    <p class="menu-subtitle">11 mapas aleatorios · Física Rust WASM · Multijugador Online</p>
 
     <div class="menu-hero-actions">
       <button id="btn-play-solo" type="button" class="btn btn-primary btn-play-hero">
@@ -136,7 +136,7 @@
       </button>
     </div>
 
-    <button id="btn-open-multiplayer" type="button" class="btn-mp-soon" aria-label="Multijugador próximamente">
+    <button id="btn-open-multiplayer" type="button" class="btn-mp-soon" aria-label="Multijugador online">
       <span class="btn-mp-soon-left">
         <svg class="btn-mp-soon-icon" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="2.2" fill="currentColor" />
@@ -144,7 +144,7 @@
         </svg>
         <span>MULTIJUGADOR</span>
       </span>
-      <span class="mp-soon-pill">PRÓXIMAMENTE</span>
+      <span class="mp-online-pill">ONLINE</span>
     </button>
 
     <div class="btn-row" style="margin-top:10px;">
@@ -163,23 +163,75 @@
   </div>
 </main>
 
-<section id="mp-soon-screen" class="screen-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="mp-soon-title">
-  <div class="panel-card mp-soon-card">
-    <div class="menu-eyebrow" style="margin-bottom:4px;">SERVIDOR RUST + CLOUDFLARE</div>
-    <div class="mp-soon-head">
-      <h2 id="mp-soon-title" class="panel-title" style="margin:0;">MULTIJUGADOR</h2>
-      <span class="mp-soon-pill">PRÓXIMAMENTE</span>
+<section id="mp-lobby-screen" class="screen-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="mp-lobby-title">
+  <div class="panel-card mp-lobby-card">
+    <div class="social-header">
+      <div>
+        <div class="menu-eyebrow" style="margin:0;">SALAS PVP · RUST WASM</div>
+        <div class="mp-lobby-head-row">
+          <h2 id="mp-lobby-title" class="panel-title" style="margin:0;">MULTIJUGADOR ONLINE</h2>
+          <span id="mp-server-status" class="social-status-pill is-local">Sin servidor</span>
+        </div>
+      </div>
+      <button id="btn-close-mp-lobby" type="button" class="admin-close-btn" aria-label="Cerrar multijugador">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      </button>
     </div>
-    <p class="mp-soon-desc">
-      El servidor autoritativo ya está programado en Rust (WASM) y optimizado para el plan gratuito de Cloudflare Workers con Durable Objects e hibernación de WebSockets. Se activará en cuanto se publique el Worker.
-    </p>
-    <ul class="mp-spec-list">
-      <li><span class="mp-spec-k">MOTOR</span><span class="mp-spec-v">Rust WASM (~30 KB)</span></li>
-      <li><span class="mp-spec-k">RED</span><span class="mp-spec-v">Binario 15 Hz</span></li>
-      <li><span class="mp-spec-k">SALAS</span><span class="mp-spec-v">Hasta 8 jugadores</span></li>
-      <li><span class="mp-spec-k">MAPAS</span><span class="mp-spec-v">11 mapas + anti-cheat</span></li>
-    </ul>
-    <button id="btn-close-mp-soon" type="button" class="btn btn-primary" style="width:100%;">VOLVER</button>
+
+    <div class="mp-lobby-block">
+      <label class="social-field-lbl" for="mp-room-code">CÓDIGO DE SALA</label>
+      <div class="social-input-row">
+        <input id="mp-room-code" type="text" class="social-input" maxlength="16" placeholder="VF-1234" autocomplete="off" />
+        <button id="btn-mp-new-code" type="button" class="btn btn-sm btn-ghost">NUEVA</button>
+        <button id="btn-mp-copy-code" type="button" class="btn btn-sm btn-ghost">COPIAR</button>
+      </div>
+    </div>
+
+    <div class="mp-lobby-grid">
+      <div>
+        <div class="social-field-lbl">MODO</div>
+        <div class="pill-group" role="group" aria-label="Modo online">
+          <button type="button" class="pill-btn is-active" data-mpmode="tdm">EQUIPOS</button>
+          <button type="button" class="pill-btn" data-mpmode="ffa">FFA</button>
+        </div>
+      </div>
+      <div>
+        <label class="social-field-lbl" for="mp-map-select">MAPA</label>
+        <select id="mp-map-select" class="mp-lobby-select">
+          <option value="de_polvo">Polvo</option>
+          <option value="de_helado">Estación Polar</option>
+          <option value="de_fabrica">Refinería</option>
+          <option value="de_templo">Templo</option>
+          <option value="de_neblina">Metro</option>
+          <option value="de_puerto">Puerto</option>
+          <option value="de_oasis">Oasis</option>
+          <option value="de_bunker">Búnker</option>
+          <option value="de_mercado">Mercado</option>
+          <option value="de_estadio">Estadio</option>
+          <option value="de_volcan">Volcán</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="mp-lobby-block">
+      <div class="social-sec-lbl">INVITAR AMIGOS A ESTA SALA</div>
+      <div id="mp-lobby-friends" class="social-list"></div>
+    </div>
+
+    <details id="mp-server-advanced" class="mp-server-details">
+      <summary>Servidor personalizado</summary>
+      <div class="social-input-row" style="margin-top:8px;">
+        <input id="mp-endpoint-input" type="url" class="social-input" placeholder="wss://tu-worker.workers.dev" autocomplete="off" />
+        <button id="btn-mp-save-endpoint" type="button" class="btn btn-sm btn-primary">GUARDAR</button>
+      </div>
+    </details>
+
+    <div id="mp-lobby-feedback" class="social-feedback" hidden aria-live="polite"></div>
+
+    <div class="btn-row" style="margin-top:10px;">
+      <button id="btn-mp-connect" type="button" class="btn btn-primary">CONECTAR Y JUGAR</button>
+      <button id="btn-mp-practice-room" type="button" class="btn btn-ghost">SALA CON BOTS</button>
+    </div>
   </div>
 </section>
 

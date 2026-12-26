@@ -1,8 +1,8 @@
 /**
  * Vanguard Field — Cliente Multijugador TypeScript (protocolo binario para Rust + Cloudflare DO).
- * Estado actual: 'coming_soon' hasta publicar el Worker en Cloudflare.
+ * Estado actual: 'live' (cliente online listo; endpoint servido por /api/mp-config).
  */
-export const MP_FEATURE_STATUS = 'coming_soon';
+export const MP_FEATURE_STATUS = 'live';
 export const MP_DEFAULT_ENDPOINT = '';
 export const MP_TICK_MS = 66; // ~15 Hz optimizado para Cloudflare Free Tier
 // C2S opcodes (sincronizado con rust/vf-mp-core/src/protocol.rs)
@@ -235,14 +235,22 @@ export class MultiplayerClient {
     seq = 0;
     lastSendMs = 0;
     onMessageCb = null;
+    onStatusCb = null;
     constructor(endpoint = MP_DEFAULT_ENDPOINT) {
         this.endpoint = endpoint;
     }
+    setEndpoint(url) {
+        const clean = String(url || '').trim().replace(/\/$/, '');
+        this.endpoint = (clean.startsWith('ws://') || clean.startsWith('wss://')) ? clean : '';
+    }
     isAvailable() {
-        return Boolean(this.endpoint && this.endpoint.startsWith('ws'));
+        return Boolean(this.endpoint && (this.endpoint.startsWith('ws://') || this.endpoint.startsWith('wss://')));
     }
     onMessage(cb) {
         this.onMessageCb = cb;
+    }
+    onStatus(cb) {
+        this.onStatusCb = cb;
     }
     connect(roomCode, mode, mapId, joinOpts) {
         if (!this.isAvailable())
@@ -250,12 +258,16 @@ export class MultiplayerClient {
         this.disconnect();
         const safeRoom = encodeURIComponent(roomCode.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || 'PUBLIC-1');
         const url = `${this.endpoint.replace(/\/$/, '')}/ws/${safeRoom}?mode=${mode}&map=${Math.max(0, Math.min(10, mapId | 0))}`;
+        if (this.onStatusCb)
+            this.onStatusCb('connecting', safeRoom);
         const ws = new WebSocket(url);
         ws.binaryType = 'arraybuffer';
         this.ws = ws;
         ws.addEventListener('open', () => {
             this.connected = true;
             ws.send(encodeJoin(joinOpts.primary, joinOpts.secondary, joinOpts.skinId, joinOpts.name));
+            if (this.onStatusCb)
+                this.onStatusCb('connected', safeRoom);
         });
         ws.addEventListener('message', (ev) => {
             if (!(ev.data instanceof ArrayBuffer))
@@ -267,12 +279,16 @@ export class MultiplayerClient {
             if (this.onMessageCb)
                 this.onMessageCb(msg);
         });
-        ws.addEventListener('close', () => {
+        ws.addEventListener('close', (ev) => {
             this.connected = false;
             this.ws = null;
+            if (this.onStatusCb)
+                this.onStatusCb('disconnected', ev.reason || String(ev.code || ''));
         });
         ws.addEventListener('error', () => {
             this.lastError = -1;
+            if (this.onStatusCb)
+                this.onStatusCb('error', 'ws_error');
         });
         return true;
     }
@@ -302,6 +318,18 @@ export class MultiplayerClient {
             return false;
         this.seq = (this.seq + 1) & 0xffff;
         this.ws.send(encodeHitClaim(targetId, weaponId, isHeadshot, distM, this.seq));
+        return true;
+    }
+    sendRespawn() {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN)
+            return false;
+        this.ws.send(new Uint8Array([OP_RESPAWN_REQ]));
+        return true;
+    }
+    sendLoadout(primary, secondary, skinId) {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN)
+            return false;
+        this.ws.send(new Uint8Array([OP_LOADOUT, primary & 0xff, secondary & 0xff, skinId & 0xff]));
         return true;
     }
     sendPing(nowMs = Date.now()) {

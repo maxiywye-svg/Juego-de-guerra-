@@ -10,6 +10,8 @@ export class MatchManager {
     this.mode = 'ffa';      // ffa | tdm | waves
     this.difficulty = 'normal';
     this.botCount = 6;
+    this.isOnline = false;
+    this.roomCode = '';
 
     this.timeLeft = 180;
     this.loadoutTimer = 15.0;
@@ -57,11 +59,13 @@ export class MatchManager {
     }
   }
 
-  startMatch({ mode = 'ffa', difficulty = 'normal', botCount = 6, mapId = null } = {}) {
+  startMatch({ mode = 'ffa', difficulty = 'normal', botCount = 6, mapId = null, online = false, roomCode = '' } = {}) {
     this.mode = (mode === 'tdm' || mode === 'waves' || mode === 'admin') ? mode : 'ffa';
     this.difficulty = (difficulty === 'easy' || difficulty === 'hard' || difficulty === 'extreme') ? difficulty : 'normal';
     const isAdmin = this.mode === 'admin';
-    this.botCount = isAdmin ? 0 : Math.max(0, Math.min(8, Math.floor(Number(botCount) || 6)));
+    this.isOnline = Boolean(online && !isAdmin);
+    this.roomCode = this.isOnline ? String(roomCode || 'PUBLIC-1').slice(0, 16) : '';
+    this.botCount = (isAdmin || this.isOnline) ? 0 : Math.max(0, Math.min(8, Math.floor(Number(botCount) || 6)));
 
     if (typeof this.game.loadMap === 'function') {
       const chosenMap = mapId || (typeof this.game.pickRandomMapId === 'function' ? this.game.pickRandomMapId() : 'de_polvo');
@@ -95,7 +99,7 @@ export class MatchManager {
     const sbHide = vfEl('spectator-bar'); if (sbHide) sbHide.hidden = true;
     this.loadoutTimer = 15.0;
     this.countdownTimer = 3.0;
-    this.state = isAdmin ? 'playing' : 'loadout';
+    this.state = (isAdmin || this.isOnline) ? 'playing' : 'loadout';
 
     // Activate one-way safe zones only in TDM
     const mapRef = this.game.map || this.game.arena;
@@ -105,13 +109,13 @@ export class MatchManager {
     if (this.game.social && this.game.social.setPresence) {
       this.game.social.setPresence('in_match', {
         mode: this.mode,
-        mapId: (mapRef && mapRef.mapId) || 'de_polvo',
+        mapId: (mapRef && (mapRef.mapId || mapRef.name)) || 'de_polvo',
         mapTitle: (mapRef && mapRef.title) || 'Polvo',
-        roomCode: this.game.social.activeRoom || ''
+        roomCode: this.roomCode || this.game.social.activeRoom || ''
       });
     }
 
-    if (isAdmin) {
+    if (isAdmin || this.isOnline) {
       if (this.game.clearBots) this.game.clearBots();
     } else if (this.mode === 'waves') {
       this._spawnWave(1);
@@ -151,6 +155,21 @@ export class MatchManager {
         this.game.hud.setCountdown(null);
         if (this.game.hud.adminBtnEl) this.game.hud.adminBtnEl.hidden = false;
         this.game.hud.showToast('MODO ADMIN ACTIVO — Toca ADMIN para probar todo', false, 3.2);
+      }
+      if (this.game.armory) this.game.armory.syncUI();
+      return;
+    }
+
+    if (this.isOnline) {
+      if (this.game.ui) {
+        this.game.ui.hideAllScreens();
+        if (this.game.ui.setTouchGameplayVisible) this.game.ui.setTouchGameplayVisible(true);
+      }
+      if (this.game.hud) {
+        this.game.hud.setVisible(true);
+        this.game.hud.hideDeathOverlay();
+        this.game.hud.setCountdown(null);
+        if (this.game.hud.adminBtnEl) this.game.hud.adminBtnEl.hidden = true;
       }
       if (this.game.armory) this.game.armory.syncUI();
       return;
