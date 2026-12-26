@@ -3,6 +3,7 @@ import wasmModule from "./vf_mp_server.wasm";
 
 const MAX_INCOMING_BYTES = 128;
 const IDLE_ALARM_MS = 120_000;
+const SHORT_ALARM_MS = 3_600;
 const ROOM_CODE_RE = /^[A-Z0-9_-]{2,16}$/;
 
 const TARGET_BROADCAST = 0;
@@ -60,13 +61,15 @@ export class MatchRoom extends DurableObject {
       if (row && row.state_blob && row.state_blob.byteLength > 0) {
         const blob = new Uint8Array(row.state_blob);
         new Uint8Array(this.mem.buffer, this.statePtr, blob.byteLength).set(blob);
-        const ok = this.wasm.mp_import_state(blob.byteLength);
+        const ok = this.wasm.mp_import_state(blob.byteLength, now);
         if (!ok) {
           this.wasm.mp_init_room(row.mode ?? 1, row.map_id ?? 0, now);
         }
       } else {
         this.wasm.mp_init_room(1, 0, now);
       }
+      // Immediately clear any ghost slots whose WebSocket no longer exists
+      this._pruneGhosts(now);
     });
   }
 
@@ -80,19 +83,54 @@ export class MatchRoom extends DurableObject {
     this.statePtr = this.wasm.mp_get_state_buf_ptr();
   }
 
+  _getRoomInfo() {
+    const packed = this.wasm.mp_get_room_info() >>> 0;
+    return {
+      modeNum: packed & 0xff,
+      mapId: (packed >>> 8) & 0xff,
+      phase: (packed >>> 16) & 0xff,
+      round: (packed >>> 24) & 0xff
+    };
+  }
+
+  _pruneGhosts(now = Date.now() >>> 0) {
+    const sockets = this.ctx.getWebSockets();
+    let liveMask = 0;
+    for (const ws of sockets) {
+      let att;
+      try { att = ws.deserializeAttachment(); } catch { continue; }
+      const pid = att && typeof att.pid === "number" ? att.pid : -1;
+      if (pid >= 0 && pid < 32) {
+        liveMask |= (1 << pid);
+      }
+    }
+    const outLen = this.wasm.mp_prune_slots(liveMask >>> 0, now);
+    if (outLen > 0) {
+      this._dispatchOut(outLen, 255);
+      this.dirty = true;
+    }
+    return sockets.length;
+  }
+
   _persistState() {
     if (!this.dirty || !this.wasm) return;
     const len = this.wasm.mp_export_state();
     if (len <= 0) return;
+    const info = this._getRoomInfo();
     const copy = new Uint8Array(this.mem.buffer, this.statePtr, len).slice();
     this.ctx.storage.sql.exec(
       "INSERT OR REPLACE INTO room_meta (id, mode, map_id, state_blob, updated_at) VALUES (1, ?, ?, ?, ?)",
-      1,
-      0,
+      info.modeNum,
+      info.mapId,
       copy,
       Date.now()
     );
     this.dirty = false;
+  }
+
+  async _scheduleNextAlarm() {
+    const shortNeeded = this.wasm && this.wasm.mp_needs_short_alarm() === 1;
+    await this.ctx.storage.setAlarm(Date.now() + (shortNeeded ? SHORT_ALARM_MS : IDLE_ALARM_MS));
   }
 
   _dispatchOut(outLen, senderPid = 255) {
@@ -127,11 +165,21 @@ export class MatchRoom extends DurableObject {
 
   async fetch(request) {
     const url = new URL(request.url);
+    const now = Date.now() >>> 0;
+    this._pruneGhosts(now);
+
     if (url.pathname.startsWith("/rooms/")) {
+      const info = this._getRoomInfo();
       return Response.json({
         ok: true,
         players: this.wasm.mp_player_count(),
+        spectators: this.wasm.mp_spectator_count(),
         maxPlayers: Number(this.env.MAX_PLAYERS_PER_ROOM || 8),
+        maxSpectators: 8,
+        mode: info.modeNum === 0 ? "ffa" : "tdm",
+        mapId: info.mapId,
+        phase: info.phase,
+        round: info.round,
         tickRateHz: Number(this.env.TICK_RATE_HZ || 15),
         hibernation: true
       });
@@ -144,26 +192,27 @@ export class MatchRoom extends DurableObject {
 
     const modeParam = url.searchParams.get("mode") === "ffa" ? 0 : 1;
     const mapParam = Math.max(0, Math.min(10, Number(url.searchParams.get("map") || 0) | 0));
-    const now = Date.now() >>> 0;
+    const isSpectator = url.searchParams.get("spectate") === "1" ? 1 : 0;
 
-    if (this.ctx.getWebSockets().length === 0) {
+    // Reset room config when the first real combatant joins an empty room
+    if (this.wasm.mp_player_count() === 0 && !isSpectator) {
       this.wasm.mp_init_room(modeParam, mapParam, now);
     }
 
-    const pid = this.wasm.mp_player_connect(now);
+    const pid = this.wasm.mp_connect_slot(isSpectator, now);
     if (pid < 0) {
-      return new Response("Room full", { status: 429 });
+      return new Response(isSpectator ? "Spectator slots full" : "Room full", { status: 429 });
     }
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
 
     // WebSocket Hibernation API: keeps connections alive while DO sleeps between bursts.
-    this.ctx.acceptWebSocket(server, [`p:${pid}`]);
-    server.serializeAttachment({ pid, joinedAt: Date.now() });
+    this.ctx.acceptWebSocket(server, [isSpectator ? `s:${pid}` : `p:${pid}`]);
+    server.serializeAttachment({ pid, isSpectator: Boolean(isSpectator), joinedAt: Date.now() });
     this.dirty = true;
     this._persistState();
-    await this.ctx.storage.setAlarm(Date.now() + IDLE_ALARM_MS);
+    await this._scheduleNextAlarm();
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -200,10 +249,14 @@ export class MatchRoom extends DurableObject {
       this._dispatchOut(tickLen, 255);
     }
     this.dirty = true;
+    if (this.wasm.mp_needs_short_alarm() === 1) {
+      await this._scheduleNextAlarm();
+    }
   }
 
   async webSocketClose(ws) {
-    const att = ws.deserializeAttachment();
+    let att = null;
+    try { att = ws.deserializeAttachment(); } catch { /* ignore */ }
     const pid = att && typeof att.pid === "number" ? att.pid : -1;
     if (pid >= 0) {
       const outLen = this.wasm.mp_player_disconnect(pid, Date.now() >>> 0);
@@ -219,13 +272,20 @@ export class MatchRoom extends DurableObject {
   }
 
   async alarm() {
-    if (this.ctx.getWebSockets().length === 0) {
-      this.wasm.mp_init_room(1, 0, Date.now() >>> 0);
+    const now = Date.now() >>> 0;
+    const liveSockets = this._pruneGhosts(now);
+    if (liveSockets === 0) {
+      this.wasm.mp_init_room(1, 0, now);
       this.ctx.storage.sql.exec("DELETE FROM room_meta WHERE id = 1");
       this.dirty = false;
     } else {
+      const tickLen = this.wasm.mp_tick(now);
+      if (tickLen > 0) {
+        this._dispatchOut(tickLen, 255);
+        this.dirty = true;
+      }
       this._persistState();
-      await this.ctx.storage.setAlarm(Date.now() + IDLE_ALARM_MS);
+      await this._scheduleNextAlarm();
     }
   }
 }
@@ -248,8 +308,9 @@ export default {
           storage: "sqlite-durable-object-hibernation",
           freeTierOptimized: true,
           maxPlayersPerRoom: Number(env.MAX_PLAYERS_PER_ROOM || 8),
+          maxSpectatorsPerRoom: 8,
           tickRateHz: Number(env.TICK_RATE_HZ || 15),
-          version: "7.2.0"
+          version: "7.3.0"
         },
         { headers: cors }
       );

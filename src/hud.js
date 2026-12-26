@@ -137,6 +137,7 @@ export class HUDManager {
     if (!vis && this.pcHintEl) this.pcHintEl.hidden = true;
     if (!vis) {
       this._resetDamageArcs();
+      if (this.deathEl) this.deathEl.hidden = true;
       const sb = vfEl('spectator-bar'); if (sb) sb.hidden = true;
       const rb = vfEl('round-banner'); if (rb) rb.hidden = true;
     }
@@ -327,16 +328,41 @@ export class HUDManager {
 
     const rows = [];
     const match = game.match;
-    rows.push({
-      name: 'Tú',
-      team: (game.player && game.player.team) || 'blue',
-      kills: (match && match.kills) || 0,
-      deaths: (match && match.deaths) || 0,
-      alive: game.player ? game.player.alive : true,
-      self: true
-    });
+    const isOnline = Boolean(match && match.isOnline && game.mpClient);
+    if (isOnline && game.online && !game.online.isSpectator) {
+      const myName = (game.social && game.social.user && game.social.user.username) || 'Tú';
+      rows.push({
+        name: myName,
+        team: game.online.myTeam === 1 ? 'red' : 'blue',
+        kills: (match && match.kills) || 0,
+        deaths: (match && match.deaths) || 0,
+        alive: game.player ? game.player.alive : true,
+        self: true
+      });
+    } else if (!isOnline) {
+      rows.push({
+        name: 'Tú',
+        team: (game.player && game.player.team) || 'blue',
+        kills: (match && match.kills) || 0,
+        deaths: (match && match.deaths) || 0,
+        alive: game.player ? game.player.alive : true,
+        self: true
+      });
+    }
 
-    if (game.bots && Array.isArray(game.bots.bots || game.bots.list || game.bots)) {
+    if (isOnline) {
+      game.mpClient.remotePlayers.forEach((rp) => {
+        if (!rp || rp.id === game.mpClient.playerId) return;
+        rows.push({
+          name: String((game.mpClient.playerNames && game.mpClient.playerNames.get(rp.id)) || rp.name || `OP-${rp.id}`).slice(0, 16),
+          team: rp.team === 1 ? 'red' : 'blue',
+          kills: Number(rp.kills) || 0,
+          deaths: Number(rp.deaths) || 0,
+          alive: (rp.flags & 1) !== 0 && rp.hp > 0,
+          self: false
+        });
+      });
+    } else if (game.bots && Array.isArray(game.bots.bots || game.bots.list || game.bots)) {
       const botArr = Array.isArray(game.bots) ? game.bots : (game.bots.bots || game.bots.list || []);
       for (const b of botArr) {
         if (!b) continue;
@@ -400,7 +426,10 @@ export class HUDManager {
     if (this._fpsAccum >= 0.45) {
       const fps = Math.round(this._fpsFrames / this._fpsAccum);
       const ms = ((this._fpsAccum / this._fpsFrames) * 1000).toFixed(1);
-      this._lastFpsText = `${fps} FPS · ${ms}ms`;
+      const onlineTag = (this.game && this.game.match && this.game.match.isOnline && this.game.mpClient && this.game.mpClient.connected)
+        ? ` · ${this.game.online.roomCode || 'ONLINE'} · ${this.game.mpClient.pingMs || 0}ms`
+        : '';
+      this._lastFpsText = `${fps} FPS · ${ms}ms${onlineTag}`;
       this._fpsFrames = 0;
       this._fpsAccum = 0;
       if (this.fpsEl && this.showFps) this.fpsEl.textContent = this._lastFpsText;

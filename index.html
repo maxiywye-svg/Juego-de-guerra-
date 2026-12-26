@@ -70,7 +70,7 @@
     </svg>
 
     <div class="loading-kicker">OPERACIÓN TÁCTICA · FPS 3D</div>
-    <h1 class="loading-title">VANGUARD FIELD<span class="ver-badge">V7.2</span></h1>
+    <h1 class="loading-title">VANGUARD FIELD<span class="ver-badge">V7.3</span></h1>
 
     <div id="loading-studio-logo" class="studio-logo studio-logo-loading">
       <svg class="studio-crest" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -117,7 +117,7 @@
       <span id="menu-skin-chip" class="skin-equipped-chip">SKIN: Estándar Militar</span>
     </div>
 
-    <div class="menu-eyebrow">V7.2 · PC Y MÓVIL · 11 MAPAS · RUST WASM</div>
+    <div class="menu-eyebrow">V7.3 · PC Y MÓVIL · 11 MAPAS · RUST WASM</div>
     <h1 class="game-title">VANGUARD FIELD</h1>
     <p class="menu-subtitle">11 mapas aleatorios · Física Rust WASM · Multijugador Online</p>
 
@@ -178,59 +178,91 @@
       </button>
     </div>
 
-    <div class="mp-lobby-block">
-      <label class="social-field-lbl" for="mp-room-code">CÓDIGO DE SALA</label>
-      <div class="social-input-row">
-        <input id="mp-room-code" type="text" class="social-input" maxlength="16" placeholder="VF-1234" autocomplete="off" />
-        <button id="btn-mp-new-code" type="button" class="btn btn-sm btn-ghost">NUEVA</button>
-        <button id="btn-mp-copy-code" type="button" class="btn btn-sm btn-ghost">COPIAR</button>
-      </div>
+    <div class="mp-lobby-tabs" role="tablist" aria-label="Opciones multijugador">
+      <button type="button" class="mp-lobby-tab is-active" data-mptab="quick" role="tab" aria-selected="true">PARTIDA RÁPIDA</button>
+      <button type="button" class="mp-lobby-tab" data-mptab="create" role="tab" aria-selected="false">CREAR SALA</button>
+      <button type="button" class="mp-lobby-tab" data-mptab="join" role="tab" aria-selected="false">UNIRSE</button>
     </div>
 
-    <div class="mp-lobby-grid">
-      <div>
-        <div class="social-field-lbl">MODO</div>
-        <div class="pill-group" role="group" aria-label="Modo online">
+    <div id="mp-pane-quick" class="mp-lobby-pane" role="tabpanel">
+      <div class="mp-lobby-block">
+        <div class="social-field-lbl">MODO DE JUEGO</div>
+        <div class="pill-group" role="group" aria-label="Modo partida rápida">
           <button type="button" class="pill-btn is-active" data-mpmode="tdm">EQUIPOS</button>
           <button type="button" class="pill-btn" data-mpmode="ffa">FFA</button>
         </div>
       </div>
-      <div>
-        <label class="social-field-lbl" for="mp-map-select">MAPA</label>
-        <select id="mp-map-select" class="mp-lobby-select">
-          <option value="de_polvo">Polvo</option>
-          <option value="de_helado">Estación Polar</option>
-          <option value="de_fabrica">Refinería</option>
-          <option value="de_templo">Templo</option>
-          <option value="de_neblina">Metro</option>
-          <option value="de_puerto">Puerto</option>
-          <option value="de_oasis">Oasis</option>
-          <option value="de_bunker">Búnker</option>
-          <option value="de_mercado">Mercado</option>
-          <option value="de_estadio">Estadio</option>
-          <option value="de_volcan">Volcán</option>
-        </select>
-      </div>
+      <div class="mp-quick-hint">Busca automáticamente una sala pública activa o abre una nueva en segundos.</div>
+      <button id="btn-mp-quickplay" type="button" class="btn btn-primary mp-cta-full">BUSCAR PARTIDA PÚBLICA</button>
     </div>
 
-    <div class="mp-lobby-block">
-      <div class="social-sec-lbl">INVITAR AMIGOS A ESTA SALA</div>
-      <div id="mp-lobby-friends" class="social-list"></div>
+    <div id="mp-pane-create" class="mp-lobby-pane" role="tabpanel" hidden>
+      <div class="mp-lobby-block">
+        <label class="social-field-lbl" for="mp-room-code">CÓDIGO DE SALA</label>
+        <div class="social-input-row">
+          <input id="mp-room-code" type="text" class="social-input" maxlength="16" placeholder="VF-1234" autocomplete="off" />
+          <button id="btn-mp-new-code" type="button" class="btn btn-sm btn-ghost">NUEVA</button>
+          <button id="btn-mp-copy-code" type="button" class="btn btn-sm btn-ghost">COPIAR</button>
+        </div>
+      </div>
+
+      <div class="mp-lobby-grid">
+        <div>
+          <div class="social-field-lbl">MODO</div>
+          <div class="pill-group" role="group" aria-label="Modo crear sala">
+            <button type="button" class="pill-btn is-active" data-mpmode="tdm">EQUIPOS</button>
+            <button type="button" class="pill-btn" data-mpmode="ffa">FFA</button>
+          </div>
+        </div>
+        <div>
+          <label class="social-field-lbl" for="mp-map-select">MAPA</label>
+          <select id="mp-map-select" class="mp-lobby-select">
+            <option value="de_polvo">Polvo</option>
+            <option value="de_helado">Estación Polar</option>
+            <option value="de_fabrica">Refinería</option>
+            <option value="de_templo">Templo</option>
+            <option value="de_neblina">Metro</option>
+            <option value="de_puerto">Puerto</option>
+            <option value="de_oasis">Oasis</option>
+            <option value="de_bunker">Búnker</option>
+            <option value="de_mercado">Mercado</option>
+            <option value="de_estadio">Estadio</option>
+            <option value="de_volcan">Volcán</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="mp-lobby-block">
+        <div class="social-sec-lbl">INVITAR AMIGOS A ESTA SALA</div>
+        <div id="mp-lobby-friends" class="social-list"></div>
+      </div>
+
+      <button id="btn-mp-connect" type="button" class="btn btn-primary mp-cta-full">CREAR Y ENTRAR</button>
     </div>
 
-    <details id="mp-server-advanced" class="mp-server-details">
-      <summary>Servidor personalizado</summary>
-      <div class="social-input-row" style="margin-top:8px;">
-        <input id="mp-endpoint-input" type="url" class="social-input" placeholder="wss://tu-worker.workers.dev" autocomplete="off" />
-        <button id="btn-mp-save-endpoint" type="button" class="btn btn-sm btn-primary">GUARDAR</button>
+    <div id="mp-pane-join" class="mp-lobby-pane" role="tabpanel" hidden>
+      <div class="mp-lobby-block">
+        <label class="social-field-lbl" for="mp-join-code">CÓDIGO DE SALA</label>
+        <input id="mp-join-code" type="text" class="social-input" maxlength="16" placeholder="Ej: VF-7K4M o PUB-TDM-1" autocomplete="off" />
       </div>
-    </details>
+      <div id="mp-join-room-info" class="mp-room-preview" aria-live="polite">Escribe un código para ver el estado de la sala en tiempo real.</div>
+      <div class="btn-row">
+        <button id="btn-mp-join-play" type="button" class="btn btn-primary">ENTRAR A JUGAR</button>
+        <button id="btn-mp-join-spectate" type="button" class="btn btn-ghost">ESPECTAR</button>
+      </div>
+    </div>
 
     <div id="mp-lobby-feedback" class="social-feedback" hidden aria-live="polite"></div>
 
-    <div class="btn-row" style="margin-top:10px;">
-      <button id="btn-mp-connect" type="button" class="btn btn-primary">CONECTAR Y JUGAR</button>
-      <button id="btn-mp-practice-room" type="button" class="btn btn-ghost">SALA CON BOTS</button>
+    <div class="mp-lobby-footer">
+      <button id="btn-mp-practice-room" type="button" class="btn btn-sm btn-ghost">PRÁCTICA CON BOTS</button>
+      <details id="mp-server-advanced" class="mp-server-details">
+        <summary>Servidor personalizado</summary>
+        <div class="social-input-row" style="margin-top:8px;">
+          <input id="mp-endpoint-input" type="url" class="social-input" placeholder="wss://tu-worker.workers.dev" autocomplete="off" />
+          <button id="btn-mp-save-endpoint" type="button" class="btn btn-sm btn-primary">GUARDAR</button>
+        </div>
+      </details>
     </div>
   </div>
 </section>
@@ -274,8 +306,9 @@
       <div id="social-match-card" class="social-match-card" hidden>
         <div class="social-match-title">PARTIDA EN CURSO</div>
         <div id="social-match-details" class="social-match-details"></div>
-        <div class="btn-row" style="margin-top:8px;">
-          <button id="btn-social-match-join" type="button" class="btn btn-sm btn-primary">UNIRSE</button>
+        <div class="btn-row social-match-actions" style="margin-top:8px;">
+          <button id="btn-social-match-spectate" type="button" class="btn btn-sm btn-primary">ESPECTAR PARTIDA</button>
+          <button id="btn-social-match-join" type="button" class="btn btn-sm btn-ghost">UNIRSE A SALA</button>
           <button id="btn-social-match-close" type="button" class="btn btn-sm btn-ghost">CERRAR</button>
         </div>
       </div>
@@ -360,7 +393,7 @@
 
     <div class="armory-bottom">
       <div class="armory-mode-tabs" role="tablist" aria-label="Categoría de armería">
-        <button id="btn-armory-tab-skins" type="button" class="armory-mode-tab is-active" role="tab" aria-selected="true">SKINS (5)</button>
+        <button id="btn-armory-tab-skins" type="button" class="armory-mode-tab is-active" role="tab" aria-selected="true">SKINS (26)</button>
         <button id="btn-armory-tab-optics" type="button" class="armory-mode-tab" role="tab" aria-selected="false">MIRAS (10)</button>
         <button id="btn-armory-tab-grenades" type="button" class="armory-mode-tab" role="tab" aria-selected="false">GRANADAS (3)</button>
       </div>
@@ -704,6 +737,7 @@
       <div id="spec-alive-info" class="spec-alive">3 AZUL · 4 ROJO</div>
     </div>
     <button id="btn-spec-next" type="button" class="spec-next-btn" aria-label="Siguiente compañero"><span>SIG.</span><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5L16 12L9 19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button id="btn-spec-exit" type="button" class="spec-exit-btn" hidden aria-label="Salir de espectador">SALIR</button>
   </div>
 
   <div id="downed-banner" hidden aria-live="polite">
@@ -778,7 +812,7 @@
 
 <aside id="admin-panel" hidden aria-label="Panel de Administrador">
   <div class="admin-head">
-    <span>PANEL ADMIN · V7.2</span>
+    <span>PANEL ADMIN · V7.3</span>
     <button id="btn-close-admin" type="button" class="admin-close-btn" aria-label="Cerrar panel"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
   </div>
   <div class="admin-body">

@@ -59,12 +59,13 @@ export class MatchManager {
     }
   }
 
-  startMatch({ mode = 'ffa', difficulty = 'normal', botCount = 6, mapId = null, online = false, roomCode = '' } = {}) {
+  startMatch({ mode = 'ffa', difficulty = 'normal', botCount = 6, mapId = null, online = false, roomCode = '', spectate = false } = {}) {
     this.mode = (mode === 'tdm' || mode === 'waves' || mode === 'admin') ? mode : 'ffa';
     this.difficulty = (difficulty === 'easy' || difficulty === 'hard' || difficulty === 'extreme') ? difficulty : 'normal';
     const isAdmin = this.mode === 'admin';
     this.isOnline = Boolean(online && !isAdmin);
-    this.roomCode = this.isOnline ? String(roomCode || 'PUBLIC-1').slice(0, 16) : '';
+    this.isSpectator = Boolean(this.isOnline && spectate);
+    this.roomCode = this.isOnline ? String(roomCode || 'PUB-TDM-1').slice(0, 16) : '';
     this.botCount = (isAdmin || this.isOnline) ? 0 : Math.max(0, Math.min(8, Math.floor(Number(botCount) || 6)));
 
     if (typeof this.game.loadMap === 'function') {
@@ -106,12 +107,12 @@ export class MatchManager {
     if (mapRef && mapRef.setSafeZonesActive) {
       mapRef.setSafeZonesActive(this.mode === 'tdm');
     }
-    if (this.game.social && this.game.social.setPresence) {
+    if (!this.isSpectator && this.game.social && this.game.social.setPresence) {
       this.game.social.setPresence('in_match', {
         mode: this.mode,
         mapId: (mapRef && (mapRef.mapId || mapRef.name)) || 'de_polvo',
         mapTitle: (mapRef && mapRef.title) || 'Polvo',
-        roomCode: this.roomCode || this.game.social.activeRoom || ''
+        roomCode: this.roomCode || ''
       });
     }
 
@@ -163,13 +164,19 @@ export class MatchManager {
     if (this.isOnline) {
       if (this.game.ui) {
         this.game.ui.hideAllScreens();
-        if (this.game.ui.setTouchGameplayVisible) this.game.ui.setTouchGameplayVisible(true);
+        if (this.game.ui.setTouchGameplayVisible) this.game.ui.setTouchGameplayVisible(!this.isSpectator);
       }
       if (this.game.hud) {
         this.game.hud.setVisible(true);
         this.game.hud.hideDeathOverlay();
         this.game.hud.setCountdown(null);
         if (this.game.hud.adminBtnEl) this.game.hud.adminBtnEl.hidden = true;
+      }
+      if (this.isSpectator && this.game.player && this.game.player.startOnlineSpectating) {
+        const prefName = (this.game.online && this.game.online._preferredSpectateName) || '';
+        this.game.player.startOnlineSpectating(prefName);
+        const specExit = vfEl('btn-spec-exit');
+        if (specExit) specExit.hidden = false;
       }
       if (this.game.armory) this.game.armory.syncUI();
       return;
@@ -270,6 +277,7 @@ export class MatchManager {
   }
 
   onPlayerDeath(attackerName, weaponName, isHead = false) {
+    if (this.isOnline) return;
     this.deaths += 1;
     this.streak = 0;
     if (this.mode !== 'tdm') this.scoreRed += 1;
@@ -340,6 +348,8 @@ export class MatchManager {
   }
 
   update(dt) {
+    // Server is 100% authoritative in online mode
+    if (this.isOnline) return;
     if (this.state === 'loadout') {
       this.loadoutTimer -= dt;
       if (this.game.ui && this.game.ui.updateLoadoutTimer) {

@@ -20,8 +20,10 @@ pub const OP_ROUND_STATE: u8 = 0x86;
 pub const OP_PONG: u8 = 0x87;
 pub const OP_ERROR: u8 = 0x88;
 pub const OP_CHAT_MSG: u8 = 0x89;
+pub const OP_PLAYER_INFO: u8 = 0x8A;
 
 pub const MAX_CHAT_LEN: usize = 96;
+pub const TEAM_SPECTATOR: u8 = 255;
 
 // Player event kinds
 pub const EV_JOINED: u8 = 1;
@@ -34,6 +36,7 @@ pub const ERR_RATE_LIMITED: u8 = 1;
 pub const ERR_BAD_PACKET: u8 = 2;
 pub const ERR_ROOM_FULL: u8 = 3;
 pub const ERR_INVALID_ACTION: u8 = 4;
+pub const ERR_ROOM_EMPTY: u8 = 5;
 
 // Player flag bits (u8)
 pub const FLAG_ALIVE: u8 = 1 << 0;
@@ -168,14 +171,44 @@ pub fn decode_join(b: &[u8]) -> Option<C2SJoin> {
     }
     let mut name = [0u8; MAX_NAME_LEN];
     let mut clean_len = 0usize;
-    for i in 0..nlen {
-        let ch = b[5 + i];
-        // Allow ASCII printable characters only (zero control chars/emojis)
-        if (0x20..=0x7E).contains(&ch) {
-            name[clean_len] = ch;
-            clean_len += 1;
+    let raw_slice = &b[5..5 + nlen];
+    if let Ok(s) = core::str::from_utf8(raw_slice) {
+        for ch in s.chars() {
+            let code = ch as u32;
+            // Allow ASCII printable and Latin-1 Supplement (accents/ñ), block control chars and emojis
+            let safe = (0x20..=0x7E).contains(&code) || (0xC0..=0xFF).contains(&code);
+            if !safe {
+                continue;
+            }
+            let mut tmp = [0u8; 4];
+            let enc = ch.encode_utf8(&mut tmp).as_bytes();
+            if clean_len + enc.len() > MAX_NAME_LEN {
+                break;
+            }
+            name[clean_len..clean_len + enc.len()].copy_from_slice(enc);
+            clean_len += enc.len();
+        }
+    } else {
+        for &ch in raw_slice {
+            if (0x20..=0x7E).contains(&ch) && clean_len < MAX_NAME_LEN {
+                name[clean_len] = ch;
+                clean_len += 1;
+            }
         }
     }
+    // Trim leading/trailing spaces
+    let mut trimmed_len = clean_len;
+    let mut trimmed_buf = name;
+    if let Ok(trimmed_str) = core::str::from_utf8(&name[..clean_len]) {
+        let t = trimmed_str.trim();
+        let tb = t.as_bytes();
+        let mut tbuf = [0u8; MAX_NAME_LEN];
+        tbuf[..tb.len()].copy_from_slice(tb);
+        trimmed_buf = tbuf;
+        trimmed_len = tb.len();
+    }
+    name = trimmed_buf;
+    clean_len = trimmed_len;
     if clean_len == 0 {
         let fallback = b"OPERADOR";
         for (i, ch) in fallback.iter().enumerate() {

@@ -28,9 +28,11 @@ pub const WEAPON_SPECS: [WeaponSpec; WEAPON_COUNT] = [
 /// Token-bucket rate limit calibrated for Cloudflare Free Tier (15 Hz state + bursts).
 pub const MAX_PKTS_PER_SEC: f32 = 24.0;
 pub const MAX_BURST_TOKENS: f32 = 30.0;
-/// Max horizontal speed including slide/super-jump jitter margin (m/s).
-pub const MAX_HORIZ_SPEED: f32 = 13.5;
-pub const MAX_MOVE_GRACE_M: f32 = 1.8;
+/// Max horizontal speed covering sprint (9.0 m/s) and slide burst (10.6 m/s) with tiny margin.
+pub const MAX_HORIZ_SPEED: f32 = 11.2;
+/// Leaky burst budget (meters) to absorb mobile packet jitter without allowing sustained speed-hacks.
+pub const MAX_BURST_BUDGET_M: f32 = 0.75;
+pub const BURST_REFILL_M_PER_S: f32 = 1.2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct RateBucket {
@@ -62,26 +64,41 @@ pub fn get_weapon(weapon_id: u8) -> WeaponSpec {
     WEAPON_SPECS[idx]
 }
 
-/// Validate horizontal delta; if speed hack / teleport detected, clamp step along vector.
+/// Validate horizontal delta using a leaky burst budget.
+/// Prevents sustained speed-hacks (>11.2 m/s) while allowing occasional packet jitter.
 pub fn validate_movement(
     prev_x: f32,
     prev_z: f32,
     next_x: f32,
     next_z: f32,
     dt_ms: u32,
+    burst_budget_m: &mut f32,
 ) -> (f32, f32, bool) {
-    let dt_s = (dt_ms.clamp(16, 1500) as f32) * 0.001;
+    let dt_s = (dt_ms.clamp(16, 400) as f32) * 0.001;
+    // Refill burst budget slowly while player moves normally
+    *burst_budget_m = (*burst_budget_m + BURST_REFILL_M_PER_S * dt_s).clamp(0.0, MAX_BURST_BUDGET_M);
+
     let dx = next_x - prev_x;
     let dz = next_z - prev_z;
-    let dist_sq = dx * dx + dz * dz;
-    let max_dist = MAX_HORIZ_SPEED * dt_s + MAX_MOVE_GRACE_M;
-    if dist_sq <= max_dist * max_dist {
-        (next_x, next_z, false)
-    } else {
-        let dist = dist_sq.sqrt().max(0.001);
-        let scale = max_dist / dist;
-        (prev_x + dx * scale, prev_z + dz * scale, true)
+    let dist = (dx * dx + dz * dz).sqrt();
+    let base_max = MAX_HORIZ_SPEED * dt_s;
+
+    if dist <= base_max {
+        return (next_x, next_z, false);
     }
+
+    let excess = dist - base_max;
+    if excess <= *burst_budget_m {
+        *burst_budget_m -= excess;
+        return (next_x, next_z, false);
+    }
+
+    // Clamp to base_max + remaining burst budget and drain budget to 0
+    let allowed = base_max + *burst_budget_m;
+    *burst_budget_m = 0.0;
+    let safe_dist = dist.max(0.001);
+    let scale = allowed / safe_dist;
+    (prev_x + dx * scale, prev_z + dz * scale, true)
 }
 
 /// Compute authoritative damage (ignoring any client-claimed damage values).

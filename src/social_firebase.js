@@ -766,7 +766,7 @@ export class SocialService {
     this.activeRoom = roomCode;
     const mapId = String(roomInfo.mapId || 'de_polvo').slice(0, 24);
     const mapTitle = String(roomInfo.mapTitle || 'Polvo').slice(0, 24);
-    const mode = (roomInfo.mode === 'ffa' || roomInfo.mode === 'pvp') ? roomInfo.mode : 'tdm';
+    const mode = roomInfo.mode === 'ffa' ? 'ffa' : 'tdm';
 
     if (!this.cloudEnabled) {
       this._emit();

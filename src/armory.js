@@ -18,9 +18,12 @@ export class ArmoryManager {
         this.unlockedSkins = new Set(['default']);
         this.equippedOptics = (typeof WEAPON_DEFAULT_OPTICS !== 'undefined') ? WEAPON_DEFAULT_OPTICS.slice() : [];
         this._load();
-        if (typeof VF_TEST_UNLOCK_ALL_SKINS !== 'undefined' && VF_TEST_UNLOCK_ALL_SKINS && typeof WEAPON_SKINS !== 'undefined') {
-            for (const s of WEAPON_SKINS)
-                this.unlockedSkins.add(s.id);
+        if (typeof WEAPON_SKINS !== 'undefined') {
+            for (const s of WEAPON_SKINS) {
+                if (s && (s.id === 'default' || s.testFree === true || (typeof VF_TEST_UNLOCK_ALL_SKINS !== 'undefined' && VF_TEST_UNLOCK_ALL_SKINS))) {
+                    this.unlockedSkins.add(s.id);
+                }
+            }
         }
     }
     _load() {
@@ -108,7 +111,17 @@ export class ArmoryManager {
         const cat = this.getCatalog();
         return cat.find((s) => s.id === id) || cat[0] || { id: 'default', name: 'Estándar Militar', price: 0, texKey: null };
     }
+    getSkinIndex() {
+        const cat = this.getCatalog();
+        const idx = cat.findIndex((s) => s.id === this.equippedSkin);
+        return idx >= 0 ? idx : 0;
+    }
     isUnlocked(id) {
+        if (id === 'default')
+            return true;
+        const meta = this.getSkinMeta(id);
+        if (meta && meta.testFree === true)
+            return true;
         if (typeof VF_TEST_UNLOCK_ALL_SKINS !== 'undefined' && VF_TEST_UNLOCK_ALL_SKINS)
             return true;
         return this.unlockedSkins.has(id);

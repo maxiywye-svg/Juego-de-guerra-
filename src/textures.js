@@ -11,15 +11,16 @@ export const NANO_BANANA_TEXTURES = {
   skinsBanner: "data:image/jpeg;base64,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"
 };
 
-// Modo prueba: todas las skins vienen desbloqueadas por defecto
-export const VF_TEST_UNLOCK_ALL_SKINS = true;
+// Las 5 skins clásicas quedan libres para prueba; las 20 nuevas se compran con monedas
+export const VF_TEST_UNLOCK_ALL_SKINS = false;
 
-// Catalogo oficial de skins para armas (Nano Banana + Estándar)
+// Catalogo oficial de skins para armas (Estándar + 5 clásicas + 20 nuevas Nano Banana)
 export const WEAPON_SKINS = [
   {
     id: 'default',
     name: 'Estándar Militar',
     price: 0,
+    testFree: true,
     texKey: null,
     accent: '#c8b891',
     roughness: 0.45,
@@ -30,6 +31,7 @@ export const WEAPON_SKINS = [
     id: 'tigre_dorado',
     name: 'Tigre Dorado',
     price: 250,
+    testFree: true,
     texKey: 'skinTigreDorado',
     accent: '#f2bc4f',
     roughness: 0.28,
@@ -40,6 +42,8 @@ export const WEAPON_SKINS = [
     id: 'ciber_neon',
     name: 'Ciber Neón',
     price: 400,
+    testFree: true,
+    glow: true,
     texKey: 'skinCiberNeon',
     accent: '#3adfff',
     roughness: 0.34,
@@ -50,6 +54,8 @@ export const WEAPON_SKINS = [
     id: 'magma_volcanico',
     name: 'Magma Volcánico',
     price: 550,
+    testFree: true,
+    glow: true,
     texKey: 'skinMagmaVolcanico',
     accent: '#ff6a2b',
     roughness: 0.42,
@@ -60,6 +66,7 @@ export const WEAPON_SKINS = [
     id: 'artico_digital',
     name: 'Ártico Digital',
     price: 300,
+    testFree: true,
     texKey: 'skinArticoDigital',
     accent: '#a9d7f5',
     roughness: 0.58,
@@ -70,10 +77,238 @@ export const WEAPON_SKINS = [
     id: 'esmeralda_tactica',
     name: 'Esmeralda Táctica',
     price: 450,
+    testFree: true,
     texKey: 'skinEsmeraldaTactica',
     accent: '#42d692',
     roughness: 0.32,
     metalness: 0.76,
     desc: 'Blindaje hexagonal verde esmeralda con bordes de latón.'
+  },
+  // --- 20 NUEVAS SKINS NANO BANANA (COMPRABLES CON MONEDAS) ---
+  {
+    id: 'obsidiana_real',
+    name: 'Obsidiana Real',
+    price: 150,
+    testFree: false,
+    texUrl: 'assets/skins/obsidiana_real.jpg',
+    accent: '#9b72cf',
+    roughness: 0.26,
+    metalness: 0.58,
+    desc: 'Facetas de vidrio volcánico negro con vetas violetas y plata.'
+  },
+  {
+    id: 'desierto_arena',
+    name: 'Desierto Arena',
+    price: 150,
+    testFree: false,
+    texUrl: 'assets/skins/desierto_arena.jpg',
+    accent: '#cbb186',
+    roughness: 0.76,
+    metalness: 0.14,
+    desc: 'Camuflaje pixelado árido en tonos caqui y coyote mate.'
+  },
+  {
+    id: 'bosque_sombra',
+    name: 'Bosque Sombra',
+    price: 175,
+    testFree: false,
+    texUrl: 'assets/skins/bosque_sombra.jpg',
+    accent: '#5f7a53',
+    roughness: 0.72,
+    metalness: 0.16,
+    desc: 'Polígonos sigilosos en pino profundo, musgo y carbón.'
+  },
+  {
+    id: 'cobre_industrial',
+    name: 'Cobre Industrial',
+    price: 200,
+    testFree: false,
+    texUrl: 'assets/skins/cobre_industrial.jpg',
+    accent: '#c87d52',
+    roughness: 0.38,
+    metalness: 0.64,
+    desc: 'Placas remachadas de acero oscuro y cobre cepillado.'
+  },
+  {
+    id: 'acero_damasco',
+    name: 'Acero Damasco',
+    price: 250,
+    testFree: false,
+    texUrl: 'assets/skins/acero_damasco.jpg',
+    accent: '#b4bcc8',
+    roughness: 0.30,
+    metalness: 0.72,
+    desc: 'Ondas forjadas en acero grafito y plata satinada.'
+  },
+  {
+    id: 'tiburon_naval',
+    name: 'Tiburón Naval',
+    price: 275,
+    testFree: false,
+    texUrl: 'assets/skins/tiburon_naval.jpg',
+    accent: '#6a8ea8',
+    roughness: 0.56,
+    metalness: 0.28,
+    desc: 'Camuflaje marino angular con franjas de diente de tiburón.'
+  },
+  {
+    id: 'carmesi_tactico',
+    name: 'Carmesí Táctico',
+    price: 300,
+    testFree: false,
+    texUrl: 'assets/skins/carmesi_tactico.jpg',
+    accent: '#c9403e',
+    roughness: 0.34,
+    metalness: 0.54,
+    desc: 'Metal anodizado rojo sangre con insertos de carbono negro.'
+  },
+  {
+    id: 'veneno_acido',
+    name: 'Veneno Ácido',
+    price: 350,
+    testFree: false,
+    glow: true,
+    texUrl: 'assets/skins/veneno_acido.jpg',
+    accent: '#8cf052',
+    roughness: 0.36,
+    metalness: 0.48,
+    desc: 'Blindaje hexagonal con fisuras luminosas verde ácido.'
+  },
+  {
+    id: 'glaciar_crio',
+    name: 'Glaciar Crio',
+    price: 375,
+    testFree: false,
+    texUrl: 'assets/skins/glaciar_crio.jpg',
+    accent: '#7cd8f5',
+    roughness: 0.28,
+    metalness: 0.44,
+    desc: 'Cristales árticos fracturados sobre acero azul polar.'
+  },
+  {
+    id: 'titanio_urbano',
+    name: 'Titanio Urbano',
+    price: 400,
+    testFree: false,
+    texUrl: 'assets/skins/titanio_urbano.jpg',
+    accent: '#9ea8b4',
+    roughness: 0.34,
+    metalness: 0.66,
+    desc: 'Triángulos geométricos de titanio cepillado y grafito.'
+  },
+  {
+    id: 'tormenta_electrica',
+    name: 'Tormenta Eléctrica',
+    price: 450,
+    testFree: false,
+    glow: true,
+    texUrl: 'assets/skins/tormenta_electrica.jpg',
+    accent: '#4da8ff',
+    roughness: 0.30,
+    metalness: 0.52,
+    desc: 'Coraza índigo recorrida por descargas de rayo azul.'
+  },
+  {
+    id: 'dragon_jade',
+    name: 'Dragón Jade',
+    price: 500,
+    testFree: false,
+    texUrl: 'assets/skins/dragon_jade.jpg',
+    accent: '#42b883',
+    roughness: 0.32,
+    metalness: 0.56,
+    desc: 'Escamas talladas de jade imperial con bordes dorados.'
+  },
+  {
+    id: 'neon_ultravioleta',
+    name: 'Neón Ultravioleta',
+    price: 550,
+    testFree: false,
+    glow: true,
+    texUrl: 'assets/skins/neon_ultravioleta.jpg',
+    accent: '#d946ef',
+    roughness: 0.32,
+    metalness: 0.42,
+    desc: 'Fibra de carbono con circuitos violeta y magenta.'
+  },
+  {
+    id: 'lava_ceniza',
+    name: 'Ceniza y Brasa',
+    price: 600,
+    testFree: false,
+    glow: true,
+    texUrl: 'assets/skins/lava_ceniza.jpg',
+    accent: '#ff8a2b',
+    roughness: 0.44,
+    metalness: 0.36,
+    desc: 'Corteza volcánica de obsidiana con venas incandescentes.'
+  },
+  {
+    id: 'oro_blanco',
+    name: 'Oro Blanco',
+    price: 650,
+    testFree: false,
+    texUrl: 'assets/skins/oro_blanco.jpg',
+    accent: '#e5d4a1',
+    roughness: 0.28,
+    metalness: 0.58,
+    desc: 'Cerámica blanco perla con filetes de oro champán.'
+  },
+  {
+    id: 'nebulosa_cosmica',
+    name: 'Nebulosa Cósmica',
+    price: 750,
+    testFree: false,
+    glow: true,
+    texUrl: 'assets/skins/nebulosa_cosmica.jpg',
+    accent: '#c084fc',
+    roughness: 0.28,
+    metalness: 0.46,
+    desc: 'Polvo estelar violeta y cian sobre facetas espaciales.'
+  },
+  {
+    id: 'fenix_carmesi',
+    name: 'Fénix Dorado',
+    price: 850,
+    testFree: false,
+    texUrl: 'assets/skins/fenix_carmesi.jpg',
+    accent: '#f59e0b',
+    roughness: 0.26,
+    metalness: 0.68,
+    desc: 'Escamas rubí imperial con filigranas en oro fundido.'
+  },
+  {
+    id: 'cromo_espectral',
+    name: 'Cromo Espectral',
+    price: 950,
+    testFree: false,
+    texUrl: 'assets/skins/cromo_espectral.jpg',
+    accent: '#38bdf8',
+    roughness: 0.20,
+    metalness: 0.86,
+    desc: 'Acero Damasco iridiscente con reflejos tornasol.'
+  },
+  {
+    id: 'vacio_cuantico',
+    name: 'Vacío Cuántico',
+    price: 1100,
+    testFree: false,
+    glow: true,
+    texUrl: 'assets/skins/vacio_cuantico.jpg',
+    accent: '#22d3ee',
+    roughness: 0.24,
+    metalness: 0.64,
+    desc: 'Hexágonos abisales con energía cian y trazos dorados.'
+  },
+  {
+    id: 'imperial_diamante',
+    name: 'Diamante Imperial',
+    price: 1200,
+    testFree: false,
+    texUrl: 'assets/skins/imperial_diamante.jpg',
+    accent: '#f8fafc',
+    roughness: 0.18,
+    metalness: 0.84,
+    desc: 'Cristales de diamante sobre ébano con moldura 24K.'
   }
 ];

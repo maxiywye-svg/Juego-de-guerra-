@@ -1,4 +1,4 @@
-//! Map bounds and deterministic spawn points matching src/map.js (11 maps).
+//! Map bounds and deterministic spawn points matching src/map.js and src/maps_pack_data.js (11 maps).
 
 pub const MAP_COUNT: u8 = 11;
 pub const PLAYER_RADIUS: f32 = 0.42;
@@ -59,25 +59,198 @@ pub fn clamp_to_map(map_id: u8, x: f32, y: f32, z: f32) -> (f32, f32, f32, bool)
     (cx, cy, cz, clamped)
 }
 
-/// Deterministic safe spawn coordinates (x, y, z, yaw_rad) per team & slot.
+const PI: f32 = core::f32::consts::PI;
+
+/// Exact team spawn coordinates (x, y, z, yaw_rad) synchronized with `src/map.js` and `src/maps_pack_data.js`.
 pub fn pick_spawn(map_id: u8, team: u8, slot: u8) -> (f32, f32, f32, f32) {
-    let s = (slot % 4) as f32;
-    let off_x = (s - 1.5) * 3.0;
-    let b = get_bounds(map_id);
-    if map_id == 0 {
-        // de_polvo exact team zones
-        if team == 0 {
-            // Blue / CT
-            (off_x, 0.0, -56.5 + (slot % 2) as f32 * 1.2, core::f32::consts::PI)
-        } else {
-            // Red / T
-            (off_x * 1.2, 4.0, 64.2 - (slot % 2) as f32 * 0.6, 0.0)
+    let s = (slot as usize) % 4;
+    let is_blue = team == 0;
+    match map_id {
+        // 0: de_polvo
+        0 => {
+            if is_blue {
+                const BLUE: [(f32, f32, f32, f32); 4] = [
+                    (-5.5, 0.0, -57.0, PI),
+                    (-2.8, 0.0, -55.5, PI),
+                    ( 0.0, 0.0, -57.0, PI),
+                    ( 2.8, 0.0, -55.5, PI),
+                ];
+                BLUE[s]
+            } else {
+                const RED: [(f32, f32, f32, f32); 4] = [
+                    (-8.0, 4.0, 64.2, 0.0),
+                    (-4.0, 4.0, 65.0, 0.0),
+                    ( 0.0, 4.0, 64.2, 0.0),
+                    ( 4.0, 4.0, 65.0, 0.0),
+                ];
+                RED[s]
+            }
         }
-    } else if team == 0 {
-        let z = b.min_z + 10.0;
-        (off_x, 0.0, z, core::f32::consts::PI)
-    } else {
-        let z = b.max_z - 10.0;
-        (off_x, 0.0, z, 0.0)
+        // 1: de_helado
+        1 => {
+            if is_blue {
+                const BLUE: [(f32, f32, f32, f32); 4] = [
+                    (-4.5, 0.0, -45.0, PI),
+                    (-2.0, 0.0, -47.0, PI),
+                    ( 0.0, 0.0, -45.0, PI),
+                    ( 2.5, 0.0, -47.0, PI),
+                ];
+                BLUE[s]
+            } else {
+                const RED: [(f32, f32, f32, f32); 4] = [
+                    (-5.0, 0.0, 48.0, 0.0),
+                    (-2.5, 0.0, 50.0, 0.0),
+                    ( 2.2, 0.0, 48.0, 0.0),
+                    ( 2.5, 0.0, 50.0, 0.0),
+                ];
+                RED[s]
+            }
+        }
+        // 2: de_fabrica
+        2 => {
+            if is_blue {
+                const BLUE: [(f32, f32, f32, f32); 4] = [
+                    (-4.5, 0.0, -45.0, PI),
+                    (-2.0, 0.0, -47.0, PI),
+                    ( 0.0, 0.0, -45.0, PI),
+                    ( 2.5, 0.0, -47.0, PI),
+                ];
+                BLUE[s]
+            } else {
+                const RED: [(f32, f32, f32, f32); 4] = [
+                    (-5.0, 0.0, 46.0, 0.0),
+                    (-2.5, 0.0, 48.0, 0.0),
+                    ( 0.0, 0.0, 46.0, 0.0),
+                    ( 2.5, 0.0, 48.0, 0.0),
+                ];
+                RED[s]
+            }
+        }
+        // 3: de_templo
+        3 => {
+            if is_blue {
+                const BLUE: [(f32, f32, f32, f32); 4] = [
+                    (-4.5, 0.0, -50.0, PI),
+                    (-2.0, 0.0, -51.5, PI),
+                    ( 0.0, 0.0, -50.0, PI),
+                    ( 2.5, 0.0, -51.5, PI),
+                ];
+                BLUE[s]
+            } else {
+                const RED: [(f32, f32, f32, f32); 4] = [
+                    (-5.0, 0.0, 48.0, 0.0),
+                    (-2.5, 0.0, 50.0, 0.0),
+                    ( 0.0, 0.0, 48.0, 0.0),
+                    ( 2.5, 0.0, 50.0, 0.0),
+                ];
+                RED[s]
+            }
+        }
+        // 4: de_neblina, 6: de_oasis, 7: de_bunker
+        4 | 6 | 7 => {
+            if is_blue {
+                const BLUE: [(f32, f32, f32, f32); 4] = [
+                    ( 0.0, 0.0, -50.0, PI),
+                    (-3.0, 0.0, -51.5, PI),
+                    ( 3.0, 0.0, -51.5, PI),
+                    (-3.0, 0.0, -48.0, PI),
+                ];
+                BLUE[s]
+            } else {
+                const RED: [(f32, f32, f32, f32); 4] = [
+                    ( 0.0, 0.0, 50.0, 0.0),
+                    (-3.0, 0.0, 51.5, 0.0),
+                    ( 3.0, 0.0, 51.5, 0.0),
+                    (-3.0, 0.0, 48.0, 0.0),
+                ];
+                RED[s]
+            }
+        }
+        // 5: de_puerto
+        5 => {
+            if is_blue {
+                const BLUE: [(f32, f32, f32, f32); 4] = [
+                    (22.0, 0.0, -38.0, PI),
+                    (19.0, 0.0, -39.5, PI),
+                    (25.0, 0.0, -39.5, PI),
+                    (19.0, 0.0, -36.0, PI),
+                ];
+                BLUE[s]
+            } else {
+                const RED: [(f32, f32, f32, f32); 4] = [
+                    (-22.0, 0.0, 38.0, 0.0),
+                    (-25.0, 0.0, 39.5, 0.0),
+                    (-19.0, 0.0, 39.5, 0.0),
+                    (-25.0, 0.0, 36.0, 0.0),
+                ];
+                RED[s]
+            }
+        }
+        // 8: de_mercado
+        8 => {
+            if is_blue {
+                const BLUE: [(f32, f32, f32, f32); 4] = [
+                    ( 0.0, 0.0, -40.0, PI),
+                    (-3.0, 0.0, -41.5, PI),
+                    ( 3.0, 0.0, -41.5, PI),
+                    (-3.0, 0.0, -38.0, PI),
+                ];
+                BLUE[s]
+            } else {
+                const RED: [(f32, f32, f32, f32); 4] = [
+                    ( 0.0, 0.0, 48.0, 0.0),
+                    (-3.0, 0.0, 49.5, 0.0),
+                    ( 3.0, 0.0, 49.5, 0.0),
+                    (-3.0, 0.0, 46.0, 0.0),
+                ];
+                RED[s]
+            }
+        }
+        // 9: de_estadio
+        9 => {
+            if is_blue {
+                const BLUE: [(f32, f32, f32, f32); 4] = [
+                    ( 0.0, 0.0, -52.0, PI),
+                    (-3.0, 0.0, -53.5, PI),
+                    ( 3.0, 0.0, -53.5, PI),
+                    (-3.0, 0.0, -50.0, PI),
+                ];
+                BLUE[s]
+            } else {
+                const RED: [(f32, f32, f32, f32); 4] = [
+                    ( 0.0, 0.0, 52.0, 0.0),
+                    (-3.0, 0.0, 53.5, 0.0),
+                    ( 3.0, 0.0, 53.5, 0.0),
+                    (-3.0, 0.0, 50.0, 0.0),
+                ];
+                RED[s]
+            }
+        }
+        // 10: de_volcan
+        10 => {
+            if is_blue {
+                const BLUE: [(f32, f32, f32, f32); 4] = [
+                    (24.0, 0.0, -52.0, PI),
+                    (21.0, 0.0, -53.5, PI),
+                    (27.0, 0.0, -53.5, PI),
+                    (21.0, 0.0, -50.0, PI),
+                ];
+                BLUE[s]
+            } else {
+                const RED: [(f32, f32, f32, f32); 4] = [
+                    (-24.0, 0.0, 52.0, 0.0),
+                    (-27.0, 0.0, 53.5, 0.0),
+                    (-21.0, 0.0, 53.5, 0.0),
+                    (-27.0, 0.0, 50.0, 0.0),
+                ];
+                RED[s]
+            }
+        }
+        _ => {
+            let b = get_bounds(map_id);
+            let off_x = ((s as f32) - 1.5) * 3.0;
+            if is_blue { (off_x, 0.0, b.min_z + 10.0, PI) }
+            else { (off_x, 0.0, b.max_z - 10.0, 0.0) }
+        }
     }
 }

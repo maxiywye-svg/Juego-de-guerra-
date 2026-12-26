@@ -2159,9 +2159,17 @@ export class WeaponSystem {
 
   getSkinId() { return this._activeSkinId; }
 
-  _getSkinTexture(texKey) {
-    if (this._skinTextures.has(texKey)) return this._skinTextures.get(texKey);
-    const uri = (typeof NANO_BANANA_TEXTURES !== 'undefined' && NANO_BANANA_TEXTURES[texKey]) || '';
+  _getSkinTexture(texKeyOrUrl) {
+    if (this._skinTextures.has(texKeyOrUrl)) return this._skinTextures.get(texKeyOrUrl);
+    const isUrl = typeof texKeyOrUrl === 'string' && (
+      texKeyOrUrl.startsWith('assets/') ||
+      texKeyOrUrl.startsWith('/') ||
+      texKeyOrUrl.startsWith('http://') ||
+      texKeyOrUrl.startsWith('https://')
+    );
+    const uri = isUrl
+      ? texKeyOrUrl
+      : ((typeof NANO_BANANA_TEXTURES !== 'undefined' && NANO_BANANA_TEXTURES[texKeyOrUrl]) || '');
     const fb = this._makeCanvas(256, 256);
     const fc = fb.getContext('2d');
     fc.fillStyle = '#383d38';
@@ -2171,15 +2179,16 @@ export class WeaponSystem {
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(1.35, 1.35);
     tex.colorSpace = THREE.SRGBColorSpace;
-    if (uri && uri.startsWith('data:image')) {
+    if (uri && (uri.startsWith('data:image') || isUrl)) {
       const img = new Image();
+      if (isUrl && uri.startsWith('http')) img.crossOrigin = 'anonymous';
       img.onload = () => {
         fc.drawImage(img, 0, 0, 256, 256);
         tex.needsUpdate = true;
       };
       img.src = uri;
     }
-    this._skinTextures.set(texKey, tex);
+    this._skinTextures.set(texKeyOrUrl, tex);
     return tex;
   }
 
@@ -2188,7 +2197,8 @@ export class WeaponSystem {
     const skin = catalog.find((s) => s.id === skinId) || catalog[0] || { id: 'default', texKey: null };
     this._activeSkinId = skin.id;
     const keys = ['steel', 'olive', 'sand', 'carbon'];
-    if (!skin.texKey) {
+    const srcRef = skin.texUrl || skin.texKey || null;
+    if (!srcRef) {
       for (const k of keys) {
         const b = this._baseMatProps[k];
         const mat = this.mats[k];
@@ -2205,10 +2215,10 @@ export class WeaponSystem {
       }
       return this._activeSkinId;
     }
-    const tex = this._getSkinTexture(skin.texKey);
-    const isGlow = skin.id === 'ciber_neon' || skin.id === 'magma_volcanico';
-    const skinMetal = skin.id === 'tigre_dorado' ? 0.38 : (skin.id === 'esmeralda_tactica' ? 0.32 : 0.16);
-    const skinRough = skin.id === 'artico_digital' ? 0.72 : (skin.id === 'tigre_dorado' ? 0.34 : 0.44);
+    const tex = this._getSkinTexture(srcRef);
+    const isGlow = Boolean(skin.glow || skin.id === 'ciber_neon' || skin.id === 'magma_volcanico');
+    const skinMetal = Number.isFinite(skin.metalness) ? Math.min(0.65, skin.metalness * 0.65) : 0.22;
+    const skinRough = Number.isFinite(skin.roughness) ? skin.roughness : 0.42;
     for (const k of keys) {
       const mat = this.mats[k];
       if (!mat) continue;
@@ -2219,7 +2229,7 @@ export class WeaponSystem {
       mat.metalness = skinMetal;
       mat.emissive.setHex(0xffffff);
       mat.emissiveMap = tex;
-      mat.emissiveIntensity = isGlow ? 0.58 : 0.24;
+      mat.emissiveIntensity = isGlow ? 0.56 : 0.24;
       mat.needsUpdate = true;
     }
     return this._activeSkinId;

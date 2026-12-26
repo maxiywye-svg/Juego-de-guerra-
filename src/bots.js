@@ -707,6 +707,38 @@ function _applySoldierSlidePose(joints, t) {
   if (joints.forearmL) joints.forearmL.rotation.set(-0.50, 0, -0.22);
 }
 
+// 3D Crouch pose: low bent knees, forward tactical lean, steady shouldered rifle
+function _applySoldierCrouchPose(joints, t, moveAmp = 0) {
+  if (!joints) return;
+  const k = Math.max(0, Math.min(1, moveAmp));
+  const phase = t * 4.4;
+  const s = Math.sin(phase);
+  const c = Math.cos(phase);
+  if (joints.pelvis) {
+    joints.pelvis.position.set(0, 0.62 + Math.abs(c) * 0.022 * k, 0);
+    joints.pelvis.rotation.set(0.14 + Math.cos(phase * 2) * 0.012 * k, s * 0.05 * k, c * 0.018 * k);
+  }
+  if (joints.torso) joints.torso.rotation.set(0.24, -s * 0.04 * k - 0.08, -c * 0.015 * k);
+  if (joints.head) joints.head.rotation.set(-0.22, -s * 0.02 * k + 0.08, 0);
+  const stride = 0.28 * k;
+  const swingL = -0.64 - s * stride;
+  const swingR = -0.50 + s * stride;
+  const kneeL = 0.88 + Math.max(0, c) * 0.26 * k;
+  const kneeR = 0.96 + Math.max(0, -c) * 0.26 * k;
+  if (joints.legL) joints.legL.rotation.set(swingL, 0.06, -0.04);
+  if (joints.legR) joints.legR.rotation.set(swingR, -0.06, 0.04);
+  if (joints.shinL) joints.shinL.rotation.set(kneeL, 0, 0);
+  if (joints.shinR) joints.shinR.rotation.set(kneeR, 0, 0);
+  if (joints.footL) joints.footL.rotation.set(-(swingL + kneeL) * 0.55, 0, 0);
+  if (joints.footR) joints.footR.rotation.set(-(swingR + kneeR) * 0.55, 0, 0);
+  if (joints.armR) joints.armR.rotation.set(-0.78, 0.06, 0.22);
+  if (joints.forearmR) joints.forearmR.rotation.set(-1.05, 0, 0.12);
+  if (joints.handR) joints.handR.rotation.set(0.10, 0, 0.06);
+  if (joints.armL) joints.armL.rotation.set(-1.12, -0.10, -0.44);
+  if (joints.forearmL) joints.forearmL.rotation.set(-0.54, 0, -0.26);
+  if (joints.handL) joints.handL.rotation.set(0.08, 0.25, -0.18);
+}
+
 // 3D Downed pose: reclining injured on ground (trailing limbs when dragged!)
 function _applySoldierDownedPose(joints, t, beingDragged = false) {
   if (!joints) return;
@@ -773,6 +805,15 @@ function _applySoldierDragPose(joints, t) {
   if (joints.armL) joints.armL.rotation.set(-1.35 - c * 0.06, -0.14, -0.20);
   if (joints.forearmL) joints.forearmL.rotation.set(-0.28, 0, 0);
 }
+
+export {
+  buildMilitaryBotMesh,
+  _applySoldierWalkRifle as applySoldierWalkRifle,
+  _applySoldierCrouchPose as applySoldierCrouchPose,
+  _applySoldierSlidePose as applySoldierSlidePose,
+  _applySoldierJumpPose as applySoldierJumpPose,
+  _applySoldierDownedPose as applySoldierDownedPose
+};
 
 // ----------------------------------------------------------------------------
 // BOT DIFFICULTY PRESETS (tuned strafing, burst control, cover fallback)

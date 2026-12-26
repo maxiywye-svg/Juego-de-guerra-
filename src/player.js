@@ -602,8 +602,57 @@ export class PlayerController {
     }
   }
 
+  applyOnlineDamage(amount, newHp, fromPos = null) {
+    if (!this.alive || !this.game.match || !this.game.match.isOnline) return;
+    const dmg = Math.max(0, Number(amount) || 0);
+    if (Number.isFinite(newHp)) this.hp = Math.max(0, Math.min(this.maxHp, newHp));
+    else this.hp = Math.max(0, this.hp - dmg);
+    this.lastDamageTime = (this.game.elapsedTime || performance.now() / 1000);
+    this.isRegenerating = false;
+    this.addCameraShake(Math.min(0.28, dmg * 0.0045));
+    if (this.game.audio && this.game.audio.playHit) this.game.audio.playHit(false);
+    if (this.game.hud) {
+      this.game.hud.flashDamageVignette(Math.min(1, dmg / 42 + 0.25));
+      if (fromPos && this.body) {
+        this.game.hud.showDamageArc(fromPos, this.body.position, this.yaw);
+      }
+    }
+  }
+
+  applyOnlineDeath(attackerName = 'HOSTIL', weaponName = 'VX-47', isHead = false, isTeamRounds = false) {
+    this.downed = false;
+    this.bleedoutTimer = 0;
+    this.reviveProgress = 0;
+    this.isReviving = false;
+    this.reviveTarget = null;
+    this.nearbyDownedAlly = null;
+    this.hp = 0;
+    this.alive = false;
+    this.respawnTimer = isTeamRounds ? 0 : 3.0;
+    const db = vfEl('downed-banner'); if (db) db.hidden = true;
+    const rb = vfEl('revive-bar'); if (rb) rb.hidden = true;
+    const tr = vfEl('btn-touch-revive'); if (tr) tr.hidden = true;
+    this.clearInputs();
+    this._deathPos = (this.body && this.body.position)
+      ? { x: this.body.position.x, y: this.body.position.y, z: this.body.position.z }
+      : null;
+    this.freezeDeadBody();
+    const tc = vfEl('touch-controls');
+    if (tc) tc.classList.add('is-dead');
+    if (isTeamRounds) {
+      if (this.game.hud) this.game.hud.hideDeathOverlay();
+      this.startOnlineSpectating('');
+    } else if (this.game.hud) {
+      this.game.hud.showDeathOverlay(attackerName, this.respawnTimer);
+    }
+  }
+
   damage(amount, fromPos = null, attackerName = 'Enemigo', weaponName = 'Rifle', isHead = false) {
     if (!this.alive || !this.game.match || this.game.match.state !== 'playing') return;
+    if (this.game.match.isOnline) {
+      // Online deaths/damage are strictly server-authoritative via applyOnlineDamage/Death
+      return;
+    }
     if (this.game.adminState && this.game.adminState.godMode) return;
     if (this.inOwnSafeZone || this.spawnProtectionTimer > 0) return;
     const dmg = Math.max(0, Number(amount) || 0);
@@ -667,12 +716,42 @@ export class PlayerController {
   }
 
   _getAliveAllies() {
+    if (this.game && this.game.match && this.game.match.isOnline && this.game.online && this.game.online.getSpectatablePlayers) {
+      const onlineList = this.game.online.getSpectatablePlayers();
+      if (this.game.online.isSpectator) return onlineList;
+      const myTeamNum = this.game.online.myTeam;
+      const mates = onlineList.filter((p) => p.teamNum === myTeamNum);
+      return mates.length ? mates : onlineList;
+    }
     const bots = this.game && Array.isArray(this.game.bots) ? this.game.bots : [];
     const alive = bots.filter((b) => b && b.alive && b.team === 'ally');
     return alive.length ? alive : bots.filter((b) => b && b.alive);
   }
 
+  startOnlineSpectating(preferredName = '') {
+    this.alive = false;
+    this.clearInputs();
+    this.spectating = true;
+    this._preferredSpectateName = String(preferredName || '').toLowerCase();
+    const pool = this._getAliveAllies();
+    let idx = 0;
+    if (this._preferredSpectateName && pool.length) {
+      const found = pool.findIndex((p) => String(p.name || '').toLowerCase() === this._preferredSpectateName);
+      if (found >= 0) idx = found;
+    }
+    this.spectateIdx = idx;
+    this._spectateBot = pool.length ? pool[idx] : null;
+    if (this.game.ui && this.game.ui.setTouchGameplayVisible) this.game.ui.setTouchGameplayVisible(false);
+    const specBar = vfEl('spectator-bar');
+    if (specBar) specBar.hidden = false;
+    this._updateSpectatorUI();
+  }
+
   startSpectating() {
+    if (this.game && this.game.match && this.game.match.isOnline) {
+      this.startOnlineSpectating('');
+      return;
+    }
     this.spectating = true;
     const pool = this._getAliveAllies();
     this.spectateIdx = 0;
@@ -693,6 +772,7 @@ export class PlayerController {
     }
     this.spectateIdx = (this.spectateIdx + 1) % pool.length;
     this._spectateBot = pool[this.spectateIdx];
+    this._preferredSpectateName = '';
     this._updateSpectatorUI();
     return this._spectateBot.name || 'ALIADO';
   }
@@ -700,28 +780,58 @@ export class PlayerController {
   _updateSpectatorUI() {
     const nm = vfEl('spec-target-name');
     const al = vfEl('spec-alive-info');
-    if (nm) nm.textContent = (this._spectateBot && this._spectateBot.name) ? this._spectateBot.name : 'ESPERANDO...';
-    if (al && this.game && Array.isArray(this.game.bots)) {
-      let bAlive = this.alive ? 1 : 0, rAlive = 0;
-      for (const b of this.game.bots) {
-        if (!b || !b.alive) continue;
-        if (b.team === 'ally') bAlive++;
-        else rAlive++;
+    if (nm) nm.textContent = (this._spectateBot && this._spectateBot.name) ? this._spectateBot.name : 'ESPERANDO JUGADORES...';
+    if (al) {
+      if (this.game && this.game.match && this.game.match.isOnline && this.game.online && this.game.online.getSpectatablePlayers) {
+        const list = this.game.online.getSpectatablePlayers();
+        if (this.game.match.mode === 'tdm') {
+          let bAlive = 0, rAlive = 0;
+          for (const p of list) { if (p.teamNum === 0) bAlive++; else rAlive++; }
+          al.textContent = `${bAlive} AZUL · ${rAlive} ROJO`;
+        } else {
+          al.textContent = `${list.length} EN SALA`;
+        }
+      } else if (this.game && Array.isArray(this.game.bots)) {
+        let bAlive = this.alive ? 1 : 0, rAlive = 0;
+        for (const b of this.game.bots) {
+          if (!b || !b.alive) continue;
+          if (b.team === 'ally') bAlive++;
+          else rAlive++;
+        }
+        al.textContent = `${bAlive} AZUL · ${rAlive} ROJO`;
       }
-      al.textContent = `${bAlive} AZUL · ${rAlive} ROJO`;
     }
   }
 
   updateSpectatorCamera(dt) {
     const cam = this.game.camera;
     if (!cam) return;
-    if (!this._spectateBot || !this._spectateBot.alive) {
-      const pool = this._getAliveAllies();
-      this._spectateBot = pool.length ? pool[0] : null;
+    const pool = this._getAliveAllies();
+    if (pool.length) {
+      if (this._spectateBot) {
+        const liveMatch = pool.find((p) => (p.id !== undefined && this._spectateBot.id !== undefined) ? p.id === this._spectateBot.id : p === this._spectateBot);
+        this._spectateBot = liveMatch || null;
+      }
+      if (!this._spectateBot) {
+        let pick = pool[0];
+        if (this._preferredSpectateName) {
+          const found = pool.find((p) => String(p.name || '').toLowerCase() === this._preferredSpectateName);
+          if (found) pick = found;
+        }
+        this._spectateBot = pick;
+      }
+    } else {
+      this._spectateBot = null;
     }
     this._updateSpectatorUI();
     const b = this._spectateBot;
-    if (!b) return;
+    if (!b) {
+      // Smooth panoramic overview when waiting for alive players
+      this._specOrbit = (this._specOrbit || 0) + dt * 0.22;
+      cam.position.set(Math.sin(this._specOrbit) * 44, 20, Math.cos(this._specOrbit) * 44);
+      cam.lookAt(0, 2.0, 0);
+      return;
+    }
     const bx = b.pos.x, bz = b.pos.z;
     const by = (b.groundY || 0) + 1.55;
     let dYaw = (b.yaw || 0) - this._specYaw;
@@ -730,13 +840,13 @@ export class PlayerController {
     this._specYaw += dYaw * Math.min(1, dt * 6);
     const backX = -Math.sin(this._specYaw);
     const backZ = -Math.cos(this._specYaw);
-    let dist = 3.2;
+    let dist = 3.6;
     const mapRef = this.game.map;
     if (mapRef && mapRef.solidBoxes && typeof _raySolidBoxesDist === 'function') {
       const hit = _raySolidBoxesDist(bx, by + 0.5, bz, backX, 0.25, backZ, dist, mapRef.solidBoxes);
       dist = Math.max(0.9, hit - 0.35);
     }
-    cam.position.set(bx + backX * dist, by + 1.15, bz + backZ * dist);
+    cam.position.set(bx + backX * dist, by + 1.25, bz + backZ * dist);
     cam.lookAt(bx + Math.sin(this._specYaw) * 4, by - 0.1, bz + Math.cos(this._specYaw) * 4);
   }
 
@@ -777,6 +887,10 @@ export class PlayerController {
       if (this.spectating || (this.game.match && this.game.match.mode === 'tdm')) return;
       this.respawnTimer -= safeDt;
       if (this.game.hud) this.game.hud.updateDeathTimer(Math.max(0, this.respawnTimer));
+      if (this.game.match && this.game.match.isOnline) {
+        // Server handles authoritative respawn via EV_RESPAWN
+        return;
+      }
       if (this.respawnTimer <= 0) {
         const mode = this.game.match ? this.game.match.mode : 'ffa';
         const avoid = [];

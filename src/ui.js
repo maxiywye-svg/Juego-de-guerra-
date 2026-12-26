@@ -1,6 +1,7 @@
 import { NANO_BANANA_TEXTURES, VF_TEST_UNLOCK_ALL_SKINS, WEAPON_SKINS } from './textures.js';
 import { OPTIC_CATALOG, getOpticMeta, drawOpticReticle } from './optics.js';
 import { WEAPON_SPECS } from './weapons.js';
+import { MAP_POOL } from './map.js';
 import { VF_SETTINGS_KEY, VF_TOUCH_LAYOUT_KEY, VF_DEFAULT_SETTINGS, vfEl, vfClamp, vfClearChildren, vfCreateGrenadeSvg } from './utils.js';
 
 /* =====================================================================
@@ -174,8 +175,20 @@ export class SettingsAndMenuUI {
       }
       if (this.game.match) {
         this.game.match.isOnline = false;
-        if (this.game.match.state !== 'playing') this.game.match.state = 'menu';
+        this.game.match.isSpectator = false;
+        this.game.match.state = 'menu';
       }
+      if (this.game.player) {
+        this.game.player.spectating = false;
+      }
+      const deathOv = vfEl('death-overlay');
+      if (deathOv) deathOv.hidden = true;
+      const specBar = vfEl('spectator-bar');
+      if (specBar) specBar.hidden = true;
+      const roundBan = vfEl('round-banner');
+      if (roundBan) roundBan.hidden = true;
+      const specExit = vfEl('btn-spec-exit');
+      if (specExit) specExit.hidden = true;
       if (this.game.hud) this.game.hud.setVisible(false);
       this.setTouchGameplayVisible(false);
       if (this.game.armory) this.game.armory.syncUI();
@@ -627,24 +640,58 @@ export class SettingsAndMenuUI {
     if (!grid || !this.game.armory) return;
     vfClearChildren(grid);
     const cat = this.game.armory.getCatalog();
+    const tabBtn = vfEl('btn-armory-tab-skins');
+    if (tabBtn) tabBtn.textContent = `SKINS (${cat.length})`;
     const equipped = this.game.armory.equippedSkin;
     const texSrc = (typeof NANO_BANANA_TEXTURES !== 'undefined') ? NANO_BANANA_TEXTURES : {};
-    const testUnlocked = (typeof VF_TEST_UNLOCK_ALL_SKINS !== 'undefined') && VF_TEST_UNLOCK_ALL_SKINS;
+
+    const makeLockSvg = () => {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('width', '12');
+      svg.setAttribute('height', '12');
+      svg.setAttribute('aria-hidden', 'true');
+      const rect = document.createElementNS(ns, 'rect');
+      rect.setAttribute('x', '5');
+      rect.setAttribute('y', '11');
+      rect.setAttribute('width', '14');
+      rect.setAttribute('height', '10');
+      rect.setAttribute('rx', '2');
+      rect.setAttribute('fill', 'none');
+      rect.setAttribute('stroke', 'currentColor');
+      rect.setAttribute('stroke-width', '2.2');
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', 'M8 11V8a4 4 0 0 1 8 0v3');
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', 'currentColor');
+      path.setAttribute('stroke-width', '2.2');
+      path.setAttribute('stroke-linecap', 'round');
+      svg.append(rect, path);
+      return svg;
+    };
 
     for (const sk of cat) {
       const isEq = sk.id === equipped;
       const unlocked = this.game.armory.isUnlocked(sk.id);
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = 'skin-card' + (isEq ? ' is-equipped' : '');
+      card.className = 'skin-card' + (isEq ? ' is-equipped' : '') + (!unlocked ? ' is-locked' : '');
       card.dataset.skinId = sk.id;
 
       const thumb = document.createElement('div');
       thumb.className = 'skin-thumb';
-      if (sk.texKey && texSrc[sk.texKey]) {
-        thumb.style.backgroundImage = `url(${texSrc[sk.texKey]})`;
+      const imgUrl = sk.texUrl || (sk.texKey && texSrc[sk.texKey]) || '';
+      if (imgUrl) {
+        thumb.style.backgroundImage = `url(${imgUrl})`;
       } else {
         thumb.style.background = 'linear-gradient(135deg, #32393e 0%, #525d44 52%, #b9a47c 100%)';
+      }
+      if (!unlocked) {
+        const lockWrap = document.createElement('span');
+        lockWrap.className = 'skin-lock-icon';
+        lockWrap.appendChild(makeLockSvg());
+        thumb.appendChild(lockWrap);
       }
 
       const nameEl = document.createElement('div');
@@ -656,7 +703,7 @@ export class SettingsAndMenuUI {
       const priceEl = document.createElement('span');
       priceEl.textContent = sk.price > 0 ? `${sk.price} MC` : 'GRATIS';
       const tagEl = document.createElement('span');
-      tagEl.textContent = sk.price > 0 && testUnlocked ? 'PRUEBA' : (unlocked ? 'OK' : 'BLOQ.');
+      tagEl.textContent = sk.price > 0 && sk.testFree ? 'PRUEBA' : (unlocked ? 'LISTA' : 'BLOQ.');
       meta.append(priceEl, tagEl);
 
       const st = document.createElement('div');
@@ -665,13 +712,18 @@ export class SettingsAndMenuUI {
 
       card.append(thumb, nameEl, meta, st);
       card.addEventListener('click', () => {
+        const wasUnlocked = this.game.armory.isUnlocked(sk.id);
         if (this.game.armory.equipSkin(sk.id)) {
           this._renderArmorySkins();
           if (this.game.hud && this.game.hud.showToast) {
-            this.game.hud.showToast(`Skin equipada: ${sk.name}`, false, 1.8);
+            this.game.hud.showToast(
+              wasUnlocked ? `Skin equipada: ${sk.name}` : `Skin comprada y equipada: ${sk.name}`,
+              false,
+              2.0
+            );
           }
         } else if (this.game.hud && this.game.hud.showToast) {
-          this.game.hud.showToast('Monedas insuficientes', true, 2.0);
+          this.game.hud.showToast(`Monedas insuficientes (${sk.price} MC)`, true, 2.2);
         }
       });
       grid.appendChild(card);
@@ -1114,6 +1166,11 @@ export class SettingsAndMenuUI {
       });
     }
 
+    const specExit = vfEl('btn-spec-exit');
+    if (specExit) {
+      specExit.addEventListener('click', () => this.showScreen('menu-screen'));
+    }
+
     const grenRow = vfEl('hud-grenade-row');
     if (grenRow) {
       grenRow.addEventListener('click', () => {
@@ -1340,12 +1397,12 @@ export class SettingsAndMenuUI {
         b.textContent = s.name.split(' ')[0];
         b.title = s.name;
         b.addEventListener('click', () => {
-          if (this.game.armory && this.game.armory.equipSkin) {
-            this.game.armory.equipSkin(s.id);
+          if (this.game.weapons && typeof this.game.weapons.applySkin === 'function') {
+            this.game.weapons.applySkin(s.id);
           }
           sGrid.querySelectorAll('.admin-chip').forEach((c) => c.classList.toggle('is-active', c === b));
           if (this.game.hud && this.game.hud.showToast) {
-            this.game.hud.showToast(`Skin: ${s.name}`, false, 1.2);
+            this.game.hud.showToast(`Vista previa skin: ${s.name}`, false, 1.4);
           }
         });
         sGrid.appendChild(b);
@@ -1590,14 +1647,42 @@ export class SettingsAndMenuUI {
       if (card) card.hidden = true;
     });
 
-    on('btn-social-match-join', () => {
+    on('btn-social-match-spectate', async () => {
       const m = this._viewingFriendMatch;
       if (!m) return;
-      this.openMultiplayerLobby({
-        roomCode: m.roomCode || '',
+      if (!m.roomCode) {
+        this._showSocialFeedback('Tu amigo está jugando una partida local sin sala online.', true);
+        return;
+      }
+      const res = await this.launchOnlineMatch({
+        roomCode: m.roomCode,
         mapId: m.mapId || 'de_polvo',
-        mode: m.mode === 'ffa' ? 'ffa' : 'tdm'
+        mode: m.mode === 'ffa' ? 'ffa' : 'tdm',
+        spectate: true,
+        targetName: m.friendName || ''
       });
+      if (!res.ok) this._showSocialFeedback(res.message || 'No se pudo espectar la sala.', true);
+    });
+
+    on('btn-social-match-join', async () => {
+      const m = this._viewingFriendMatch;
+      if (!m) return;
+      if (!m.roomCode) {
+        this.openMultiplayerLobby({
+          roomCode: '',
+          mapId: m.mapId || 'de_polvo',
+          mode: m.mode === 'ffa' ? 'ffa' : 'tdm',
+          tab: 'join'
+        });
+        return;
+      }
+      const res = await this.launchOnlineMatch({
+        roomCode: m.roomCode,
+        mapId: m.mapId || 'de_polvo',
+        mode: m.mode === 'ffa' ? 'ffa' : 'tdm',
+        spectate: false
+      });
+      if (!res.ok) this._showSocialFeedback(res.message || 'No se pudo unir a la sala.', true);
     });
 
     this._setSocialTab('friends');
@@ -1726,24 +1811,34 @@ export class SettingsAndMenuUI {
           actions.className = 'social-row-actions';
           if (stKey === 'in_match' && f.currentMatch) {
             actions.appendChild(makeBtn('VER PARTIDA', 'btn-ghost', () => {
-              this._viewingFriendMatch = f.currentMatch;
+              this._viewingFriendMatch = {
+                ...f.currentMatch,
+                friendName: f.username || 'Operador'
+              };
               const card = vfEl('social-match-card');
               const det = vfEl('social-match-details');
               if (det) {
                 const mapStr = f.currentMatch.mapTitle || f.currentMatch.mapId || 'Arena';
                 const modeStr = String(f.currentMatch.mode || 'tdm').toUpperCase();
-                const roomStr = f.currentMatch.roomCode ? ` · Sala ${f.currentMatch.roomCode}` : '';
+                const roomStr = f.currentMatch.roomCode ? ` · Sala ${f.currentMatch.roomCode}` : ' · Local';
                 det.textContent = `${f.username}: ${mapStr} (${modeStr})${roomStr}`;
               }
+              const specBtn = vfEl('btn-social-match-spectate');
+              if (specBtn) specBtn.disabled = !f.currentMatch.roomCode;
               if (card) card.hidden = false;
             }));
           }
           actions.appendChild(makeBtn('INVITAR', 'btn-primary', async () => {
             if (!social) return;
+            const onlineRoom = (this.game.match && this.game.match.isOnline && this.game.online && this.game.online.roomCode)
+              ? this.game.online.roomCode
+              : '';
+            const curMode = (this.game.match && this.game.match.isOnline && this.game.match.mode === 'ffa') ? 'ffa' : 'tdm';
             const res = await social.sendRoomInvite(f.uid, {
+              roomCode: onlineRoom || undefined,
               mapId: (this.game.map && this.game.map.name) || 'de_polvo',
               mapTitle: (this.game.map && this.game.map.title) || 'Polvo',
-              mode: 'pvp'
+              mode: curMode
             });
             this._showSocialFeedback(res.message || 'Invitación enviada.', !res.ok);
           }));
@@ -1826,11 +1921,21 @@ export class SettingsAndMenuUI {
             if (!social) return;
             const res = await social.respondRoomInvite(inv.id, true);
             if (res.ok) {
-              this.openMultiplayerLobby({
+              const joinRes = await this.launchOnlineMatch({
                 roomCode: inv.roomCode || '',
                 mapId: inv.mapId || 'de_polvo',
-                mode: inv.mode === 'ffa' ? 'ffa' : 'tdm'
+                mode: inv.mode === 'ffa' ? 'ffa' : 'tdm',
+                spectate: false
               });
+              if (!joinRes.ok) {
+                this._showSocialFeedback(joinRes.message || 'No se pudo entrar a la sala.', true);
+                this.openMultiplayerLobby({
+                  roomCode: inv.roomCode || '',
+                  mapId: inv.mapId || 'de_polvo',
+                  mode: inv.mode === 'ffa' ? 'ffa' : 'tdm',
+                  tab: 'join'
+                });
+              }
             }
           }));
           actions.appendChild(makeBtn('DESCARTAR', 'btn-ghost', async () => {
@@ -1995,17 +2100,133 @@ export class SettingsAndMenuUI {
     return out;
   }
 
+  async launchOnlineMatch({ roomCode = '', mode = 'tdm', mapId = 'de_polvo', spectate = false, targetName = '' } = {}) {
+    const online = this.game && this.game.online;
+    if (!online) return { ok: false, message: 'Módulo online no disponible.' };
+    await online.loadConfig();
+    if (!online.isServerConfigured) {
+      return { ok: false, message: 'Servidor online aún no configurado.' };
+    }
+    const cleanCode = String(roomCode || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || this._makeRoomCode();
+    const safeMode = mode === 'ffa' ? 'ffa' : 'tdm';
+    const safeMap = mapId || 'de_polvo';
+    const res = online.connectAndJoin({
+      roomCode: cleanCode,
+      mode: safeMode,
+      mapId: safeMap,
+      spectate: Boolean(spectate),
+      targetName: String(targetName || '')
+    });
+    if (!res || !res.ok) {
+      return { ok: false, message: (res && res.message) || 'No se pudo conectar.' };
+    }
+    if (this.game.social) this.game.social.activeRoom = res.roomCode;
+    this.enterFullscreen();
+    this.hideAllScreens();
+    if (this.game.match) {
+      this.game.match.startMatch({
+        mode: res.mode,
+        mapId: res.mapId,
+        online: true,
+        roomCode: res.roomCode,
+        spectate: Boolean(spectate)
+      });
+    }
+    return { ok: true, roomCode: res.roomCode, mode: res.mode, mapId: res.mapId, spectate: Boolean(spectate) };
+  }
+
+  _setMpTab(tab) {
+    const safe = (tab === 'create' || tab === 'join') ? tab : 'quick';
+    this._mpTab = safe;
+    document.querySelectorAll('#mp-lobby-screen .mp-lobby-tab[data-mptab]').forEach((b) => {
+      const act = b.dataset.mptab === safe;
+      b.classList.toggle('is-active', act);
+      b.setAttribute('aria-selected', String(act));
+    });
+    const panes = {
+      quick: vfEl('mp-pane-quick'),
+      create: vfEl('mp-pane-create'),
+      join: vfEl('mp-pane-join')
+    };
+    Object.keys(panes).forEach((k) => {
+      if (panes[k]) panes[k].hidden = k !== safe;
+    });
+    if (safe === 'join') {
+      const jInp = vfEl('mp-join-code');
+      if (jInp && jInp.value.trim()) this._refreshJoinRoomPreview(jInp.value);
+    }
+  }
+
+  _syncMpModeButtons() {
+    document.querySelectorAll('#mp-lobby-screen [data-mpmode]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.mpmode === this._mpMode);
+    });
+  }
+
+  async _refreshJoinRoomPreview(rawCode) {
+    const box = vfEl('mp-join-room-info');
+    if (!box) return;
+    const code = String(rawCode || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
+    if (code.length < 3) {
+      box.className = 'mp-room-preview';
+      box.textContent = 'Escribe un código para ver el estado de la sala en tiempo real.';
+      this._joinPreviewInfo = null;
+      return;
+    }
+    const online = this.game && this.game.online;
+    if (!online || typeof online.fetchRoomInfo !== 'function') {
+      box.className = 'mp-room-preview is-error';
+      box.textContent = 'No se pudo consultar el servidor.';
+      return;
+    }
+    const seq = (this._joinPreviewSeq = (this._joinPreviewSeq || 0) + 1);
+    box.className = 'mp-room-preview';
+    box.textContent = `Consultando sala ${code}...`;
+    const info = await online.fetchRoomInfo(code);
+    if (seq !== this._joinPreviewSeq) return;
+    if (!info) {
+      this._joinPreviewInfo = null;
+      box.className = 'mp-room-preview is-error';
+      box.textContent = `No se pudo verificar la sala ${code}.`;
+      return;
+    }
+    this._joinPreviewInfo = { code, info };
+    const modeLbl = (info.mode === 'ffa' || info.mode === 0) ? 'FFA' : 'EQUIPOS';
+    const mapKey = (typeof info.mapId === 'string') ? info.mapId : (MAP_POOL[info.mapId] || 'de_polvo');
+    const mapSel = vfEl('mp-map-select');
+    let mapLabel = mapKey || 'Polvo';
+    if (mapSel && mapKey) {
+      const opt = Array.from(mapSel.options).find((o) => o.value === mapKey);
+      if (opt) mapLabel = opt.textContent;
+    }
+    const pCount = Number(info.players) || 0;
+    const maxP = Number(info.maxPlayers) || 8;
+    const spCount = Number(info.spectators) || 0;
+    if (pCount === 0) {
+      box.className = 'mp-room-preview';
+      box.textContent = `Sala ${code} libre (0/${maxP}). Al entrar la crearás tú.`;
+    } else {
+      box.className = 'mp-room-preview is-live';
+      box.textContent = `Sala ${code} ACTIVA · ${modeLbl} · ${mapLabel} · ${pCount}/${maxP} jugadores${spCount > 0 ? ` · ${spCount} esp.` : ''}`;
+    }
+  }
+
   _bindMultiplayerLobby() {
     this._mpMode = 'tdm';
+    this._mpTab = 'quick';
     this._mpFeedbackTimer = 0;
+    this._joinPreviewTimer = 0;
+    this._joinPreviewInfo = null;
     const on = (id, fn) => { const el = vfEl(id); if (el) el.addEventListener('click', fn); };
+
+    document.querySelectorAll('#mp-lobby-screen .mp-lobby-tab[data-mptab]').forEach((btn) => {
+      btn.addEventListener('click', () => this._setMpTab(btn.dataset.mptab));
+    });
 
     document.querySelectorAll('#mp-lobby-screen [data-mpmode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this._mpMode = btn.dataset.mpmode === 'ffa' ? 'ffa' : 'tdm';
-        document.querySelectorAll('#mp-lobby-screen [data-mpmode]').forEach((b) => {
-          b.classList.toggle('is-active', b.dataset.mpmode === this._mpMode);
-        });
+        this._syncMpModeButtons();
       });
     });
 
@@ -2036,41 +2257,93 @@ export class SettingsAndMenuUI {
       this._syncMpServerStatus();
     });
 
+    on('btn-mp-quickplay', async () => {
+      const btn = vfEl('btn-mp-quickplay');
+      const online = this.game.online;
+      if (!online) return;
+      if (btn) btn.disabled = true;
+      try {
+        await online.loadConfig();
+        if (!online.isServerConfigured) {
+          this._showMpLobbyFeedback('Servidor online no configurado. Usa "PRÁCTICA CON BOTS" o configura una URL abajo.', true);
+          const det = vfEl('mp-server-advanced');
+          if (det) det.open = true;
+          this._syncMpServerStatus();
+          return;
+        }
+        this._showMpLobbyFeedback('Buscando partida pública...', false);
+        const found = await online.findPublicRoom(this._mpMode);
+        const targetMode = (found.mode === 'ffa' || found.mode === 0) ? 'ffa' : 'tdm';
+        const res = await this.launchOnlineMatch({
+          roomCode: found.roomCode,
+          mode: targetMode,
+          mapId: found.mapId || 'de_polvo',
+          spectate: false
+        });
+        if (!res.ok) this._showMpLobbyFeedback(res.message || 'No se pudo conectar.', true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
     on('btn-mp-connect', async () => {
       const online = this.game.online;
       if (!online) return;
       await online.loadConfig();
       const codeInp = vfEl('mp-room-code');
       const mapSel = vfEl('mp-map-select');
-      const roomCode = ((codeInp && codeInp.value) || this._makeRoomCode()).toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || 'PUBLIC-1';
+      const roomCode = ((codeInp && codeInp.value) || this._makeRoomCode()).toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || this._makeRoomCode();
       if (codeInp) codeInp.value = roomCode;
       const mapId = (mapSel && mapSel.value) || 'de_polvo';
       const mode = this._mpMode === 'ffa' ? 'ffa' : 'tdm';
 
       if (!online.isServerConfigured) {
-        this._showMpLobbyFeedback('Servidor online aún no publicado. Pega una URL wss:// abajo o usa "SALA CON BOTS".', true);
+        this._showMpLobbyFeedback('Servidor online aún no publicado. Pega una URL wss:// abajo o usa "PRÁCTICA CON BOTS".', true);
         const det = vfEl('mp-server-advanced');
         if (det) det.open = true;
         this._syncMpServerStatus();
         return;
       }
 
-      const res = online.connectAndJoin({ roomCode, mode, mapId });
-      if (!res.ok) {
-        this._showMpLobbyFeedback(res.message || 'No se pudo conectar.', true);
+      const res = await this.launchOnlineMatch({ roomCode, mode, mapId, spectate: false });
+      if (!res.ok) this._showMpLobbyFeedback(res.message || 'No se pudo conectar.', true);
+    });
+
+    const joinInp = vfEl('mp-join-code');
+    if (joinInp) {
+      joinInp.addEventListener('input', () => {
+        if (this._joinPreviewTimer) clearTimeout(this._joinPreviewTimer);
+        this._joinPreviewTimer = setTimeout(() => {
+          this._refreshJoinRoomPreview(joinInp.value);
+        }, 320);
+      });
+    }
+
+    const doJoinByCode = async (spectate) => {
+      const codeInp = vfEl('mp-join-code');
+      const cleanCode = ((codeInp && codeInp.value) || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
+      if (cleanCode.length < 3) {
+        this._showMpLobbyFeedback('Escribe un código de sala válido.', true);
         return;
       }
-      this.enterFullscreen();
-      this.hideAllScreens();
-      if (this.game.match) {
-        this.game.match.startMatch({
-          mode: res.mode,
-          mapId: res.mapId,
-          online: true,
-          roomCode: res.roomCode
-        });
+      const pInfo = (this._joinPreviewInfo && this._joinPreviewInfo.code === cleanCode)
+        ? this._joinPreviewInfo.info
+        : null;
+      if (spectate && pInfo && Number(pInfo.players) === 0) {
+        this._showMpLobbyFeedback('Esa sala está vacía; no hay partida para espectar.', true);
+        return;
       }
-    });
+      const mode = pInfo
+        ? ((pInfo.mode === 'ffa' || pInfo.mode === 0) ? 'ffa' : 'tdm')
+        : (this._mpMode === 'ffa' ? 'ffa' : 'tdm');
+      const mapId = pInfo
+        ? (typeof pInfo.mapId === 'string' ? pInfo.mapId : (MAP_POOL[pInfo.mapId] || 'de_polvo'))
+        : 'de_polvo';
+      const res = await this.launchOnlineMatch({ roomCode: cleanCode, mode, mapId, spectate });
+      if (!res.ok) this._showMpLobbyFeedback(res.message || 'No se pudo conectar.', true);
+    };
+    on('btn-mp-join-play', () => doJoinByCode(false));
+    on('btn-mp-join-spectate', () => doJoinByCode(true));
 
     on('btn-mp-practice-room', () => {
       const codeInp = vfEl('mp-room-code');
@@ -2099,6 +2372,7 @@ export class SettingsAndMenuUI {
     if (this.game.social && typeof this.game.social.subscribe === 'function') {
       this.game.social.subscribe((snap) => this._renderLobbyFriends(snap));
     }
+    this._setMpTab('quick');
   }
 
   openMultiplayerLobby(opts = {}) {
@@ -2107,15 +2381,24 @@ export class SettingsAndMenuUI {
     if (codeInp) {
       codeInp.value = opts.roomCode ? String(opts.roomCode).toUpperCase().slice(0, 16) : (codeInp.value || this._makeRoomCode());
     }
+    const joinInp = vfEl('mp-join-code');
+    if (joinInp && opts.roomCode) {
+      joinInp.value = String(opts.roomCode).toUpperCase().slice(0, 16);
+    }
     if (opts.mode === 'ffa' || opts.mode === 'tdm') {
       this._mpMode = opts.mode;
-      document.querySelectorAll('#mp-lobby-screen [data-mpmode]').forEach((b) => {
-        b.classList.toggle('is-active', b.dataset.mpmode === this._mpMode);
-      });
+      this._syncMpModeButtons();
     }
     const mapSel = vfEl('mp-map-select');
     if (mapSel && opts.mapId) {
       mapSel.value = opts.mapId;
+    }
+    if (opts.tab) {
+      this._setMpTab(opts.tab);
+    } else if (opts.roomCode) {
+      this._setMpTab('join');
+    } else {
+      this._setMpTab('quick');
     }
     const epInp = vfEl('mp-endpoint-input');
     if (epInp && this.game.online && document.activeElement !== epInp) {
