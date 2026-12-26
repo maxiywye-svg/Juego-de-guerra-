@@ -204,6 +204,9 @@ export class SocialService {
       this._auth = authMod.getAuth(app);
       this._db = fsMod.getFirestore(app);
       this._fb = { appMod, authMod, fsMod };
+      this._firestoreDown = false;
+      this._profilePromise = null;
+      this._pendingRegName = '';
       this.cloudEnabled = true;
 
       authMod.onAuthStateChanged(this._auth, async (fbUser) => {
@@ -217,13 +220,59 @@ export class SocialService {
           this._emit();
           return;
         }
-        await this._ensureCloudProfile(fbUser);
-        this._attachCloudListeners(fbUser.uid);
+        const preferred = this._pendingRegName || '';
+        this._pendingRegName = '';
+        await this._ensureCloudProfile(fbUser, preferred);
+        if (!this._firestoreDown) {
+          this._attachCloudListeners(fbUser.uid);
+        }
       });
     } catch {
       this.cloudEnabled = false;
       this._hydrateFromLocal();
     }
+    this._emit();
+  }
+
+  _withTimeout(promise, ms = 4500) {
+    let timer;
+    return Promise.race([
+      promise.finally(() => clearTimeout(timer)),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error('firestore_timeout');
+          err.code = 'firestore/timeout';
+          reject(err);
+        }, ms);
+      })
+    ]);
+  }
+
+  _disableFirestore() {
+    if (this._firestoreDown) return;
+    this._firestoreDown = true;
+    this._clearCloudListeners();
+    if (this._fb && this._fb.fsMod && this._db && typeof this._fb.fsMod.terminate === 'function') {
+      this._fb.fsMod.terminate(this._db).catch(() => {});
+    }
+  }
+
+  _fallbackAuthUser(fbUser, preferredName = '') {
+    const existing = this.savedAccounts.find((a) => a.uid === fbUser.uid);
+    const base = cleanUsername(preferredName || (existing && existing.username) || fbUser.displayName || (fbUser.email || '').split('@')[0] || '') || `Op${fbUser.uid.slice(0, 5)}`;
+    const username = USERNAME_RE.test(base) ? base : `Op${fbUser.uid.slice(0, 5)}`;
+    const friendCode = (existing && existing.friendCode) || makeCode('VF-', 6);
+    this.user = {
+      uid: fbUser.uid,
+      username,
+      friendCode,
+      email: fbUser.email || '',
+      status: 'online',
+      currentMatch: null,
+      isLocal: false,
+      firestorePending: true
+    };
+    this._upsertSavedAccount(this.user);
     this._emit();
   }
 
@@ -235,62 +284,84 @@ export class SocialService {
   }
 
   async _ensureCloudProfile(fbUser, preferredName = '') {
-    const { fsMod } = this._fb;
-    const uRef = fsMod.doc(this._db, 'users', fbUser.uid);
-    const snap = await fsMod.getDoc(uRef);
-    if (snap.exists()) {
-      const d = snap.data();
-      this.user = {
-        uid: fbUser.uid,
-        username: d.username || 'Operador',
-        friendCode: d.friendCode || makeCode('VF-', 6),
-        email: fbUser.email || '',
-        status: 'online',
-        currentMatch: null,
-        isLocal: false
-      };
-      await fsMod.setDoc(uRef, {
-        status: 'online',
-        currentMatch: null,
-        updatedAt: fsMod.serverTimestamp()
-      }, { merge: true }).catch(() => {});
-    } else {
-      const baseName = cleanUsername(preferredName || fbUser.displayName || '') || `Op${fbUser.uid.slice(0, 5)}`;
-      const username = USERNAME_RE.test(baseName) ? baseName : `Op${Math.random().toString(36).slice(2, 7)}`;
-      const friendCode = makeCode('VF-', 6);
-      const profile = {
-        uid: fbUser.uid,
-        username,
-        usernameLower: username.toLowerCase(),
-        friendCode,
-        status: 'online',
-        currentMatch: null,
-        updatedAt: fsMod.serverTimestamp()
-      };
-      await fsMod.setDoc(uRef, profile);
-      await fsMod.setDoc(fsMod.doc(this._db, 'friend_codes', friendCode), {
-        uid: fbUser.uid,
-        username,
-        updatedAt: fsMod.serverTimestamp()
-      }).catch(() => {});
-      await fsMod.setDoc(fsMod.doc(this._db, 'usernames', username.toLowerCase()), {
-        uid: fbUser.uid,
-        username,
-        friendCode,
-        updatedAt: fsMod.serverTimestamp()
-      }).catch(() => {});
-      this.user = {
-        uid: fbUser.uid,
-        username,
-        friendCode,
-        email: fbUser.email || '',
-        status: 'online',
-        currentMatch: null,
-        isLocal: false
-      };
+    if (this._firestoreDown) {
+      this._fallbackAuthUser(fbUser, preferredName);
+      return;
     }
-    this._upsertSavedAccount(this.user);
-    this._emit();
+    if (this._profilePromise && this._profileUid === fbUser.uid) {
+      return this._profilePromise;
+    }
+    this._profileUid = fbUser.uid;
+    const run = async () => {
+      const { fsMod } = this._fb;
+      const uRef = fsMod.doc(this._db, 'users', fbUser.uid);
+      try {
+        const snap = await this._withTimeout(fsMod.getDoc(uRef), 4500);
+        if (snap.exists()) {
+          const d = snap.data();
+          this.user = {
+            uid: fbUser.uid,
+            username: d.username || 'Operador',
+            friendCode: d.friendCode || makeCode('VF-', 6),
+            email: fbUser.email || '',
+            status: 'online',
+            currentMatch: null,
+            isLocal: false
+          };
+          this._upsertSavedAccount(this.user);
+          this._emit();
+          fsMod.setDoc(uRef, {
+            status: 'online',
+            currentMatch: null,
+            updatedAt: fsMod.serverTimestamp()
+          }, { merge: true }).catch(() => {});
+        } else {
+          const baseName = cleanUsername(preferredName || fbUser.displayName || '') || `Op${fbUser.uid.slice(0, 5)}`;
+          const username = USERNAME_RE.test(baseName) ? baseName : `Op${Math.random().toString(36).slice(2, 7)}`;
+          const friendCode = makeCode('VF-', 6);
+          const profile = {
+            uid: fbUser.uid,
+            username,
+            usernameLower: username.toLowerCase(),
+            friendCode,
+            status: 'online',
+            currentMatch: null,
+            updatedAt: fsMod.serverTimestamp()
+          };
+          await this._withTimeout(fsMod.setDoc(uRef, profile), 4500);
+          this._withTimeout(fsMod.setDoc(fsMod.doc(this._db, 'friend_codes', friendCode), {
+            uid: fbUser.uid,
+            username,
+            updatedAt: fsMod.serverTimestamp()
+          }), 3500).catch(() => {});
+          this._withTimeout(fsMod.setDoc(fsMod.doc(this._db, 'usernames', username.toLowerCase()), {
+            uid: fbUser.uid,
+            username,
+            friendCode,
+            updatedAt: fsMod.serverTimestamp()
+          }), 3500).catch(() => {});
+          this.user = {
+            uid: fbUser.uid,
+            username,
+            friendCode,
+            email: fbUser.email || '',
+            status: 'online',
+            currentMatch: null,
+            isLocal: false
+          };
+          this._upsertSavedAccount(this.user);
+          this._emit();
+        }
+      } catch (err) {
+        const code = String((err && err.code) || '');
+        if (code === 'firestore/timeout' || code === 'not-found' || code === 'unavailable' || code === 'permission-denied') {
+          this._disableFirestore();
+        }
+        this._fallbackAuthUser(fbUser, preferredName);
+      }
+    };
+    this._profilePromise = run().finally(() => { this._profilePromise = null; });
+    return this._profilePromise;
   }
 
   _attachCloudListeners(uid) {
@@ -377,6 +448,19 @@ export class SocialService {
     });
   }
 
+  _mapAuthError(err, isSignup = false) {
+    const code = String((err && err.code) || '');
+    if (code === 'auth/email-already-in-use') return 'Ese correo ya está registrado. Usa INICIAR SESIÓN.';
+    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') return 'Correo o contraseña incorrectos.';
+    if (code === 'auth/invalid-email') return 'El formato del correo no es válido.';
+    if (code === 'auth/weak-password') return 'La contraseña debe tener al menos 6 caracteres.';
+    if (code === 'auth/operation-not-allowed') return 'Activa Correo/Contraseña en Firebase Authentication.';
+    if (code === 'auth/unauthorized-domain') return 'Este dominio no está autorizado en Firebase.';
+    if (code === 'auth/too-many-requests') return 'Demasiados intentos. Espera un momento e intenta de nuevo.';
+    if (code === 'auth/network-request-failed') return 'Error de red. Revisa tu conexión.';
+    return isSignup ? 'No se pudo crear la cuenta. Revisa tus datos.' : 'No se pudo iniciar sesión. Verifica tus datos.';
+  }
+
   async signIn(email, password) {
     const cleanEmail = String(email || '').trim();
     const cleanPass = String(password || '');
@@ -403,10 +487,14 @@ export class SocialService {
       return { ok: true, message: 'Sesión iniciada en modo local.' };
     }
     try {
-      await this._fb.authMod.signInWithEmailAndPassword(this._auth, cleanEmail, cleanPass);
+      const cred = await this._fb.authMod.signInWithEmailAndPassword(this._auth, cleanEmail, cleanPass);
+      await this._ensureCloudProfile(cred.user);
+      if (this._firestoreDown) {
+        return { ok: true, message: 'Sesión iniciada. Falta crear la base Firestore en Firebase.' };
+      }
       return { ok: true, message: 'Sesión iniciada.' };
-    } catch {
-      return { ok: false, message: 'No se pudo iniciar sesión. Verifica tus datos.' };
+    } catch (err) {
+      return { ok: false, message: this._mapAuthError(err, false) };
     }
   }
 
@@ -438,11 +526,17 @@ export class SocialService {
       return { ok: true, message: 'Cuenta local creada.' };
     }
     try {
+      this._pendingRegName = username;
       const cred = await this._fb.authMod.createUserWithEmailAndPassword(this._auth, cleanEmail, cleanPass);
       await this._ensureCloudProfile(cred.user, username);
+      this._pendingRegName = '';
+      if (this._firestoreDown) {
+        return { ok: true, message: 'Cuenta creada en Auth. Falta crear la base Firestore para amigos.' };
+      }
       return { ok: true, message: 'Cuenta creada correctamente.' };
-    } catch {
-      return { ok: false, message: 'No se pudo crear la cuenta. Intenta con otro correo.' };
+    } catch (err) {
+      this._pendingRegName = '';
+      return { ok: false, message: this._mapAuthError(err, true) };
     }
   }
 
@@ -454,12 +548,20 @@ export class SocialService {
     if (!this.user) {
       return { ok: false, message: 'Primero inicia sesión.' };
     }
-    if (!this.cloudEnabled) {
-      this._localState.user.username = username;
-      this._saveLocalState();
-      this._hydrateFromLocal();
+    if (!this.cloudEnabled || this._firestoreDown) {
+      this.user.username = username;
+      if (this._localState && this._localState.user) {
+        this._localState.user.username = username;
+        this._saveLocalState();
+      }
+      this._upsertSavedAccount(this.user);
       this._emit();
-      return { ok: true, message: `Usuario actualizado: ${username}` };
+      return {
+        ok: true,
+        message: this._firestoreDown
+          ? `Usuario guardado en este equipo: ${username} (falta crear Firestore)`
+          : `Usuario actualizado: ${username}`
+      };
     }
     try {
       const { fsMod } = this._fb;
@@ -547,6 +649,10 @@ export class SocialService {
 
     const upper = q.toUpperCase();
     const isCode = FRIEND_CODE_RE.test(upper);
+
+    if (this._firestoreDown) {
+      return { ok: false, message: 'Falta crear la base de datos Firestore en vanguardia-c0230 para añadir amigos.' };
+    }
 
     if (!this.cloudEnabled) {
       if (upper === this.user.friendCode || q.toLowerCase() === this.user.username.toLowerCase()) {
@@ -721,10 +827,12 @@ export class SocialService {
     this.user.status = safeStatus;
     this.user.currentMatch = cleanMatch;
 
-    if (!this.cloudEnabled) {
-      this._localState.user.status = safeStatus;
-      this._localState.user.currentMatch = cleanMatch;
-      this._saveLocalState();
+    if (!this.cloudEnabled || this._firestoreDown) {
+      if (this._localState && this._localState.user) {
+        this._localState.user.status = safeStatus;
+        this._localState.user.currentMatch = cleanMatch;
+        this._saveLocalState();
+      }
       return;
     }
     try {

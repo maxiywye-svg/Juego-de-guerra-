@@ -1286,6 +1286,9 @@ function animate(now) {
   }
 
   if (!isActiveMatch) {
+    const socialEl = document.getElementById('social-screen');
+    const lobbyEl = document.getElementById('mp-lobby-screen');
+    if ((socialEl && !socialEl.hidden) || (lobbyEl && !lobbyEl.hidden)) return;
     _menuFrame++;
     if (_menuFrame % 2 === 1) return;
   }
