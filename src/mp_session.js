@@ -139,28 +139,25 @@ export class OnlineSessionManager {
 
   async loadConfig() {
     if (this._configLoaded && this.isServerConfigured) return true;
-    this._configLoaded = true;
-    try {
-      const res = await fetch('/api/mp-config', { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.configured && data.endpoint) {
-          this._serverConfigured = true;
-          this.game.mpClient.setEndpoint(data.endpoint);
-          this._emitStatus('configured', data.endpoint);
-          return true;
+    try { localStorage.removeItem(LS_MP_ENDPOINT_KEY); } catch { /* ignore */ }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch('/api/mp-config', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.configured && data.endpoint) {
+            this._serverConfigured = true;
+            this._configLoaded = true;
+            this.game.mpClient.setEndpoint(data.endpoint);
+            this._emitStatus('configured', data.endpoint);
+            return true;
+          }
         }
+      } catch { /* retry once on transient network hiccup */ }
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 500));
       }
-    } catch { /* fallback to custom endpoint if stored */ }
-
-    try {
-      const saved = String(localStorage.getItem(LS_MP_ENDPOINT_KEY) || '').trim();
-      if (saved && (saved.startsWith('ws://') || saved.startsWith('wss://'))) {
-        this.game.mpClient.setEndpoint(saved);
-        this._emitStatus('configured', saved);
-        return true;
-      }
-    } catch { /* ignore */ }
+    }
     return this.isServerConfigured;
   }
 
@@ -186,23 +183,6 @@ export class OnlineSessionManager {
       if (info.players === 0 && !firstEmpty) firstEmpty = code;
     }
     return { roomCode: firstEmpty, mode: safeMode, mapId: 'de_polvo', players: 0 };
-  }
-
-  setCustomEndpoint(rawUrl) {
-    const clean = String(rawUrl || '').trim().replace(/\/$/, '');
-    if (!clean) {
-      try { localStorage.removeItem(LS_MP_ENDPOINT_KEY); } catch { /* ignore */ }
-      this.game.mpClient.setEndpoint('');
-      this._emitStatus('unconfigured', '');
-      return { ok: true, message: 'Servidor personalizado eliminado.' };
-    }
-    if (!clean.startsWith('ws://') && !clean.startsWith('wss://')) {
-      return { ok: false, message: 'Usa una URL que empiece con wss:// o ws://.' };
-    }
-    this.game.mpClient.setEndpoint(clean);
-    try { localStorage.setItem(LS_MP_ENDPOINT_KEY, clean); } catch { /* ignore */ }
-    this._emitStatus('configured', clean);
-    return { ok: true, message: 'Servidor guardado.' };
   }
 
   connectAndJoin({ roomCode = 'PUB-TDM-1', mode = 'tdm', mapId = 'de_polvo', spectate = false, targetName = '' } = {}) {

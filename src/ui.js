@@ -2303,14 +2303,6 @@ export class SettingsAndMenuUI {
       }
     });
 
-    on('btn-mp-save-endpoint', () => {
-      const inp = vfEl('mp-endpoint-input');
-      if (!inp || !this.game.online) return;
-      const res = this.game.online.setCustomEndpoint(inp.value);
-      this._showMpLobbyFeedback(res.message || 'Guardado.', !res.ok);
-      this._syncMpServerStatus();
-    });
-
     on('btn-mp-quickplay', async () => {
       const btn = vfEl('btn-mp-quickplay');
       const online = this.game.online;
@@ -2319,9 +2311,7 @@ export class SettingsAndMenuUI {
       try {
         await online.loadConfig();
         if (!online.isServerConfigured) {
-          this._showMpLobbyFeedback('Servidor online no configurado. Usa "PRÁCTICA CON BOTS" o configura una URL abajo.', true);
-          const det = vfEl('mp-server-advanced');
-          if (det) det.open = true;
+          this._showMpLobbyFeedback('Servidor online temporalmente no disponible. Intenta de nuevo o usa "PRÁCTICA CON BOTS".', true);
           this._syncMpServerStatus();
           return;
         }
@@ -2352,9 +2342,7 @@ export class SettingsAndMenuUI {
       const mode = this._mpMode === 'ffa' ? 'ffa' : 'tdm';
 
       if (!online.isServerConfigured) {
-        this._showMpLobbyFeedback('Servidor online aún no publicado. Pega una URL wss:// abajo o usa "PRÁCTICA CON BOTS".', true);
-        const det = vfEl('mp-server-advanced');
-        if (det) det.open = true;
+        this._showMpLobbyFeedback('Servidor online temporalmente no disponible. Intenta de nuevo o usa "PRÁCTICA CON BOTS".', true);
         this._syncMpServerStatus();
         return;
       }
@@ -2454,14 +2442,9 @@ export class SettingsAndMenuUI {
     } else {
       this._setMpTab('quick');
     }
-    const epInp = vfEl('mp-endpoint-input');
-    if (epInp && this.game.online && document.activeElement !== epInp) {
-      epInp.value = this.game.online.getEndpoint();
-    }
     if (this.game.online) {
       this.game.online.loadConfig().then(() => {
         this._syncMpServerStatus();
-        if (epInp && document.activeElement !== epInp) epInp.value = this.game.online.getEndpoint();
       }).catch(() => {});
     }
     this._syncMpServerStatus();
