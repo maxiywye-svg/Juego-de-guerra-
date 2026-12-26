@@ -22,6 +22,7 @@ module.exports = function handler(req, res) {
 
   res.status(200).json({
     configured: true,
+    databaseId: process.env.FIREBASE_DATABASE_ID || 'default',
     config: {
       apiKey,
       authDomain: process.env.FIREBASE_AUTH_DOMAIN || `${projectId}.firebaseapp.com`,

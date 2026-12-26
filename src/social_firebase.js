@@ -202,7 +202,7 @@ export class SocialService {
 
       const app = appMod.initializeApp(data.config);
       this._auth = authMod.getAuth(app);
-      this._db = fsMod.getFirestore(app);
+      this._db = fsMod.getFirestore(app, data.databaseId || 'default');
       this._fb = { appMod, authMod, fsMod };
       this._firestoreDown = false;
       this._profilePromise = null;
