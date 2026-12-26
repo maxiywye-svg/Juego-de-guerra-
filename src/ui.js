@@ -166,6 +166,9 @@ export class SettingsAndMenuUI {
     this.hideAllScreens();
     const target = vfEl(id);
     if (target) target.hidden = false;
+    if (id === 'settings-screen') {
+      this._reflectSettingsUI();
+    }
     if (id !== 'skins-screen' && this.game.closeArmoryPreview) {
       this.game.closeArmoryPreview();
     }
@@ -1265,7 +1268,7 @@ export class SettingsAndMenuUI {
     window.addEventListener('touchstart', (e) => {
       if (this.hudEditing || !this.game.match || this.game.match.state !== 'playing' || !this.game.player || !this.game.player.alive) return;
       for (const t of e.changedTouches) {
-        if (t.clientX > window.innerWidth * 0.38 && !t.target.closest('#touch-joystick, .touch-btn, .weapon-slot, #btn-pause-hud, #btn-fullscreen-hud, #btn-hud-admin, #btn-hud-chat, #mp-chat-panel, #btn-quick-place, #admin-panel, #hud-grenade-row, #spectator-bar')) {
+        if (lookId === null && t.clientX > window.innerWidth * 0.32 && !t.target.closest('#touch-joystick, .touch-btn, .weapon-slot, #btn-pause-hud, #btn-fullscreen-hud, #btn-hud-admin, #btn-hud-chat, #mp-chat-panel, #btn-quick-place, #admin-panel, #hud-grenade-row, #spectator-bar')) {
           lookId = t.identifier; lx = t.clientX; ly = t.clientY;
         }
       }
@@ -1283,11 +1286,13 @@ export class SettingsAndMenuUI {
         }
       }
     }, { passive: true });
-    window.addEventListener('touchend', (e) => {
+    const clearLookTouch = (e) => {
       for (const t of e.changedTouches) if (t.identifier === lookId) lookId = null;
-    }, { passive: true });
+    };
+    window.addEventListener('touchend', clearLookTouch, { passive: true });
+    window.addEventListener('touchcancel', clearLookTouch, { passive: true });
 
-    // Action buttons
+    // Action buttons (standard tap/hold + drag-to-aim buttons for 2-thumb mobile play)
     const holdBtn = (id, onDown, onUp) => {
       const b = vfEl(id);
       if (!b) return;
@@ -1301,16 +1306,65 @@ export class SettingsAndMenuUI {
       b.addEventListener('pointerup', end);
       b.addEventListener('pointercancel', end);
     };
-    holdBtn('btn-touch-fire', () => { if (this.game.player) this.game.player.touchFiring = true; }, () => { if (this.game.player) this.game.player.touchFiring = false; });
-    holdBtn('btn-touch-aim', () => { if (this.game.player && !this.game.player.downed && !this.game.player.isReviving) this.game.player.touchAiming = !this.game.player.touchAiming; });
+
+    const dragActionBtn = (id, { onDown, onUp } = {}) => {
+      const b = vfEl(id);
+      if (!b) return;
+      let activeId = null;
+      let lastX = 0;
+      let lastY = 0;
+      let startX = 0;
+      let startY = 0;
+      let moved = false;
+      b.addEventListener('pointerdown', (e) => {
+        if (this.hudEditing || !this.game.player || !this.game.player.alive || activeId !== null) return;
+        activeId = e.pointerId;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        startX = e.clientX;
+        startY = e.clientY;
+        moved = false;
+        try { b.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+        b.classList.add('is-active');
+        if (onDown) onDown();
+      });
+      b.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== activeId || this.hudEditing) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) moved = true;
+        if (lookId === null && this.game.player && this.game.player.alive && (dx !== 0 || dy !== 0)) {
+          this.game.player.applyLookDelta(dx * 1.4, dy * 1.4);
+        }
+      });
+      const end = (e) => {
+        if (e.pointerId !== activeId) return;
+        activeId = null;
+        b.classList.remove('is-active');
+        if (onUp) onUp(moved);
+      };
+      b.addEventListener('pointerup', end);
+      b.addEventListener('pointercancel', end);
+      b.addEventListener('lostpointercapture', end);
+    };
+
+    dragActionBtn('btn-touch-fire', {
+      onDown: () => { if (this.game.player) this.game.player.touchFiring = true; },
+      onUp: () => { if (this.game.player) this.game.player.touchFiring = false; }
+    });
+    dragActionBtn('btn-touch-aim', {
+      onDown: () => { if (this.game.player && !this.game.player.downed && !this.game.player.isReviving) this.game.player.touchAiming = !this.game.player.touchAiming; }
+    });
     holdBtn('btn-touch-jump', () => { if (this.game.player && !this.game.player.downed && !this.game.player.isReviving) this.game.player.touchJumpQueued = true; });
     holdBtn('btn-touch-reload', () => { if (this.game.player && (this.game.player.downed || this.game.player.isReviving)) return; if (this.game.weapons && this.game.weapons.reload) this.game.weapons.reload(); });
     holdBtn('btn-touch-weapon', () => { if (this.game.player && (this.game.player.downed || this.game.player.isReviving)) return; if (this.game.weapons && this.game.weapons.cycle) this.game.weapons.cycle(1); });
     holdBtn('btn-touch-crouch', () => { if (this.game.player) this.game.player.toggleCrouchTouch(); });
-    holdBtn('btn-touch-grenade',
-      () => { if (this.game.player) this.game.player.startGrenadeCook(); },
-      () => { if (this.game.player) this.game.player.releaseGrenadeCook(); }
-    );
+    dragActionBtn('btn-touch-grenade', {
+      onDown: () => { if (this.game.player) this.game.player.startGrenadeCook(); },
+      onUp: () => { if (this.game.player) this.game.player.releaseGrenadeCook(); }
+    });
     holdBtn('btn-touch-revive', () => { if (this.game.player) this.game.player.touchReviving = true; }, () => { if (this.game.player) this.game.player.touchReviving = false; });
   }
 

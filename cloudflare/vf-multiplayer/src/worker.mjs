@@ -42,6 +42,7 @@ export class MatchRoom extends DurableObject {
     this.outPtr = 0;
     this.statePtr = 0;
     this.dirty = false;
+    this._alarmAtMs = 0;
 
     this.ctx.blockConcurrencyWhile(async () => {
       this.ctx.storage.sql.exec(`
@@ -129,8 +130,13 @@ export class MatchRoom extends DurableObject {
   }
 
   async _scheduleNextAlarm() {
+    const nowMs = Date.now();
     const shortNeeded = this.wasm && this.wasm.mp_needs_short_alarm() === 1;
-    await this.ctx.storage.setAlarm(Date.now() + (shortNeeded ? SHORT_ALARM_MS : IDLE_ALARM_MS));
+    const target = nowMs + (shortNeeded ? SHORT_ALARM_MS : IDLE_ALARM_MS);
+    if (!this._alarmAtMs || target < this._alarmAtMs - 250 || nowMs >= this._alarmAtMs) {
+      this._alarmAtMs = target;
+      await this.ctx.storage.setAlarm(target);
+    }
   }
 
   _dispatchOut(outLen, senderPid = 255) {
@@ -239,6 +245,8 @@ export class MatchRoom extends DurableObject {
     }
 
     const now = Date.now() >>> 0;
+    const op = bytes[0];
+    const infoBefore = this._getRoomInfo();
     new Uint8Array(this.mem.buffer, this.inPtr, bytes.byteLength).set(bytes);
     const outLen = this.wasm.mp_handle_message(att.pid, bytes.byteLength, now);
     this._dispatchOut(outLen, att.pid);
@@ -248,7 +256,12 @@ export class MatchRoom extends DurableObject {
     if (tickLen > 0) {
       this._dispatchOut(tickLen, 255);
     }
+    const infoAfter = this._getRoomInfo();
     this.dirty = true;
+    const criticalOp = op === 0x01 || op === 0x03 || op === 0x04 || op === 0x06;
+    if (criticalOp || infoAfter.phase !== infoBefore.phase || infoAfter.round !== infoBefore.round) {
+      this._persistState();
+    }
     if (this.wasm.mp_needs_short_alarm() === 1) {
       await this._scheduleNextAlarm();
     }
@@ -272,6 +285,7 @@ export class MatchRoom extends DurableObject {
   }
 
   async alarm() {
+    this._alarmAtMs = 0;
     const now = Date.now() >>> 0;
     const liveSockets = this._pruneGhosts(now);
     if (liveSockets === 0) {
@@ -310,7 +324,7 @@ export default {
           maxPlayersPerRoom: Number(env.MAX_PLAYERS_PER_ROOM || 8),
           maxSpectatorsPerRoom: 8,
           tickRateHz: Number(env.TICK_RATE_HZ || 15),
-          version: "7.3.0"
+          version: "7.3.1"
         },
         { headers: cors }
       );

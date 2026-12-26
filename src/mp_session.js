@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   OP_WELCOME,
+  OP_SNAPSHOT,
   OP_DAMAGE,
   OP_KILL,
   OP_PLAYER_EVENT,
@@ -410,6 +411,9 @@ export class OnlineSessionManager {
     this.game.player.inOwnSafeZone = false;
     this.game.player.spawnProtectionTimer = 0; // server authoritative damage
     this.game.player.syncCamera();
+    if (this.game.weapons && this.game.weapons.pivot) {
+      this.game.weapons.pivot.visible = true;
+    }
     if (this.game.weapons && typeof this.game.weapons.resetAmmo === 'function') {
       this.game.weapons.resetAmmo();
     }
@@ -529,6 +533,21 @@ export class OnlineSessionManager {
     if (!msg) return;
     const mp = this.game && this.game.mpClient;
     const match = this.game && this.game.match;
+
+    if (msg.op === OP_SNAPSHOT) {
+      if (!this.isSpectator && mp && this.game.player && Array.isArray(msg.players)) {
+        const me = msg.players.find((pl) => pl && pl.id === mp.playerId);
+        if (me) {
+          const serverAlive = (me.flags & FLAG_ALIVE) !== 0 && me.hp > 0;
+          if (serverAlive && (!this.game.player.alive || this.game.player.spectating)) {
+            this._applyLocalRespawn(me.x, me.z);
+          } else if (!serverAlive && this.game.player.alive) {
+            this.game.player.applyOnlineDeath('HOSTIL', 'VX-47', false, this.mode === 'tdm');
+          }
+        }
+      }
+      return;
+    }
 
     if (msg.op === OP_WELCOME) {
       this.myTeam = msg.team;
@@ -653,10 +672,17 @@ export class OnlineSessionManager {
         }
         if (this.mode === 'ffa') {
           if (this._respawnTimer) clearTimeout(this._respawnTimer);
-          this._respawnTimer = setTimeout(() => {
-            this._respawnTimer = null;
-            if (mp.connected) mp.sendRespawn();
-          }, 3150);
+          const scheduleRetry = (delayMs) => {
+            this._respawnTimer = setTimeout(() => {
+              this._respawnTimer = null;
+              if (!mp.connected || !this.game.player || this.game.player.alive) return;
+              mp.sendRespawn();
+              scheduleRetry(1500);
+            }, delayMs);
+          };
+          scheduleRetry(3150);
+        } else if (this.game.hud && this.game.hud.showToast) {
+          this.game.hud.showToast('Eliminado — reaparecerás en la siguiente ronda', false, 2.8);
         }
       }
       return;

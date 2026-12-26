@@ -380,7 +380,7 @@ export class PlayerController {
 
   applyLookDelta(dx, dy) {
     if (!this.alive) return;
-    const adsFactor = (this.game.weapons && this.game.weapons.adsAlpha > 0.3) ? 0.55 : 1.0;
+    const adsFactor = (this.game.weapons && this.game.weapons.adsAlpha > 0.3) ? 0.68 : 1.0;
     const swipeMag = Math.hypot(dx, dy);
     const aaLvl = this.aimAssistLevel || (this.aimAssist ? 'max' : 'off');
     let aaFriction = 1.0;
@@ -391,7 +391,10 @@ export class PlayerController {
     }
     const mult = 0.0022 * this.sensitivity * adsFactor * aaFriction;
     this.yaw -= dx * mult;
-    const ySign = this.invertY ? 1 : -1;
+    const invY = (this.game && this.game.ui && this.game.ui.settings)
+      ? Boolean(this.game.ui.settings.invertY)
+      : Boolean(this.invertY);
+    const ySign = invY ? 1 : -1;
     this.pitch = vfClamp(this.pitch + dy * mult * ySign, -1.48, 1.48);
   }
 

@@ -222,20 +222,61 @@ impl Room {
             | ((self.round as u32) << 24)
     }
 
-    /// Returns true if a short Durable Object alarm is needed to advance round-end or FFA respawn timers.
+    /// Returns true if a short Durable Object alarm is needed to advance round-end or respawn timers.
     pub fn needs_short_alarm(&self) -> bool {
         if self.phase == PHASE_ROUND_END || self.phase == PHASE_MATCH_END {
             return true;
         }
-        if self.mode == MODE_FFA {
-            for i in 0..MAX_PLAYERS {
-                let p = &self.players[i];
-                if p.active && p.joined && !p.is_spectator && !p.alive && p.respawn_at_ms != 0 {
-                    return true;
-                }
+        for i in 0..MAX_PLAYERS {
+            let p = &self.players[i];
+            if p.active && p.joined && !p.is_spectator && !p.alive {
+                return true;
             }
         }
         false
+    }
+
+    fn check_tdm_round_end(&mut self, killer_team_hint: Option<u8>, now_ms: u32) -> bool {
+        if self.mode != MODE_TDM || self.phase != PHASE_PLAYING {
+            return false;
+        }
+        let mut blue_total = 0u8;
+        let mut red_total = 0u8;
+        let mut blue_alive = 0u8;
+        let mut red_alive = 0u8;
+        for i in 0..MAX_PLAYERS {
+            let pl = &self.players[i];
+            if !pl.active || !pl.joined || pl.is_spectator {
+                continue;
+            }
+            if pl.team == 0 {
+                blue_total += 1;
+                if pl.alive { blue_alive += 1; }
+            } else {
+                red_total += 1;
+                if pl.alive { red_alive += 1; }
+            }
+        }
+        let blue_wiped = blue_total > 0 && blue_alive == 0;
+        let red_wiped = red_total > 0 && red_alive == 0;
+        if !blue_wiped && !red_wiped {
+            return false;
+        }
+        if blue_wiped && red_total > 0 && !red_wiped {
+            self.score_red = self.score_red.saturating_add(1);
+        } else if red_wiped && blue_total > 0 && !blue_wiped {
+            self.score_blue = self.score_blue.saturating_add(1);
+        } else if let Some(kt) = killer_team_hint {
+            if kt == 0 { self.score_blue = self.score_blue.saturating_add(1); }
+            else { self.score_red = self.score_red.saturating_add(1); }
+        }
+        self.phase = if self.score_blue >= TDM_WIN_ROUNDS || self.score_red >= TDM_WIN_ROUNDS {
+            PHASE_MATCH_END
+        } else {
+            PHASE_ROUND_END
+        };
+        self.phase_end_ms = now_ms.wrapping_add(ROUND_END_MS);
+        true
     }
 
     fn choose_team(&self) -> u8 {
@@ -296,7 +337,7 @@ impl Room {
         -1
     }
 
-    pub fn disconnect(&mut self, pid: u8, _now_ms: u32, out: &mut OutWriter<'_>) {
+    pub fn disconnect(&mut self, pid: u8, now_ms: u32, out: &mut OutWriter<'_>) {
         let idx = pid as usize;
         if idx >= MAX_SLOTS || !self.players[idx].active {
             return;
@@ -308,10 +349,15 @@ impl Room {
         if !was_spec {
             let ev = [OP_PLAYER_EVENT, EV_LEFT, pid, was_team, 0, 0, 0, 0, 0, 0];
             out.push_envelope(TARGET_BROADCAST, 0, &ev);
-            if self.active_count() < 2 && (self.phase == PHASE_PLAYING || self.phase == PHASE_ROUND_END) {
+            if self.active_count() < 2 {
                 self.phase = PHASE_WAITING;
                 self.phase_end_ms = 0;
+                self.respawn_all_players(now_ms, out);
                 self.push_round_state(out);
+                self.push_snapshot(now_ms, out);
+            } else if self.mode == MODE_TDM && self.phase == PHASE_PLAYING && self.check_tdm_round_end(None, now_ms) {
+                self.push_round_state(out);
+                self.push_snapshot(now_ms, out);
             }
         }
     }
@@ -486,6 +532,11 @@ impl Room {
             let joined_cnt = (0..MAX_PLAYERS).filter(|&i| self.players[i].active && self.players[i].joined && !self.players[i].is_spectator).count();
             if joined_cnt >= 2 && self.phase == PHASE_WAITING {
                 self.phase = PHASE_PLAYING;
+                for i in 0..MAX_PLAYERS {
+                    if self.players[i].active && self.players[i].joined && !self.players[i].is_spectator && !self.players[i].alive {
+                        self.respawn_player(i, now_ms, out);
+                    }
+                }
             }
         }
 
@@ -638,23 +689,13 @@ impl Room {
             km[5] = self.score_blue;
             km[6] = self.score_red;
 
-            if self.mode == MODE_TDM && self.phase == PHASE_PLAYING {
-                let victim_team = self.players[tid].team;
-                let any_alive = (0..MAX_PLAYERS).any(|i| {
-                    let pl = &self.players[i];
-                    pl.active && pl.joined && !pl.is_spectator && pl.team == victim_team && pl.alive
-                });
-                if !any_alive {
-                    if att_team == 0 { self.score_blue = self.score_blue.saturating_add(1); }
-                    else { self.score_red = self.score_red.saturating_add(1); }
+            if self.mode == MODE_TDM {
+                if self.phase == PHASE_WAITING && self.active_count() >= 2 {
+                    self.phase = PHASE_PLAYING;
+                }
+                if self.check_tdm_round_end(Some(att_team), now_ms) {
                     km[5] = self.score_blue;
                     km[6] = self.score_red;
-                    self.phase = if self.score_blue >= TDM_WIN_ROUNDS || self.score_red >= TDM_WIN_ROUNDS {
-                        PHASE_MATCH_END
-                    } else {
-                        PHASE_ROUND_END
-                    };
-                    self.phase_end_ms = now_ms.wrapping_add(ROUND_END_MS);
                     out.push_envelope(TARGET_BROADCAST, 0, &km);
                     self.push_round_state(out);
                     self.push_snapshot(now_ms, out);
@@ -765,23 +806,31 @@ impl Room {
     pub fn tick(&mut self, now_ms: u32, out: &mut OutWriter<'_>) {
         let mut force_snap = false;
 
-        // Auto-respawn dead FFA players as soon as RESPAWN_DELAY_MS expires (never stuck dead!)
-        if self.mode == MODE_FFA && self.phase != PHASE_MATCH_END {
+        // Auto-respawn dead players in FFA or WAITING (never stuck dead!)
+        if (self.mode == MODE_FFA || self.phase == PHASE_WAITING) && self.phase != PHASE_MATCH_END {
             for i in 0..MAX_PLAYERS {
-                let should_respawn = {
-                    let p = &self.players[i];
-                    p.active
-                        && p.joined
-                        && !p.is_spectator
-                        && !p.alive
-                        && p.respawn_at_ms != 0
-                        && now_ms.wrapping_sub(p.respawn_at_ms) < 0x8000_0000
-                };
+                let mut should_respawn = false;
+                {
+                    let p = &mut self.players[i];
+                    if p.active && p.joined && !p.is_spectator && !p.alive {
+                        if p.respawn_at_ms == 0 {
+                            p.respawn_at_ms = now_ms.wrapping_add(RESPAWN_DELAY_MS);
+                        } else if now_ms.wrapping_sub(p.respawn_at_ms) < 0x8000_0000 {
+                            should_respawn = true;
+                        }
+                    }
+                }
                 if should_respawn {
                     self.respawn_player(i, now_ms, out);
                     force_snap = true;
                 }
             }
+        }
+
+        // Self-healing TDM round-end check in case a state transition missed round completion
+        if self.mode == MODE_TDM && self.phase == PHASE_PLAYING && self.check_tdm_round_end(None, now_ms) {
+            self.push_round_state(out);
+            force_snap = true;
         }
 
         // Advance round / match end timers
@@ -915,7 +964,7 @@ impl Room {
             p.rate = RateBucket::new(now_ms);
             p.move_burst_m = anticheat::MAX_BURST_BUDGET_M;
             p.has_seq = false;
-            if self.mode == MODE_FFA && p.active && p.joined && !p.is_spectator && !p.alive {
+            if (self.mode == MODE_FFA || self.phase == PHASE_WAITING) && p.active && p.joined && !p.is_spectator && !p.alive {
                 p.respawn_at_ms = now_ms.wrapping_add(1000);
             }
             self.players[i] = p;
@@ -1217,5 +1266,65 @@ mod tests {
         }
         assert_eq!(buf[4], OP_ERROR);
         assert_eq!(buf[5], ERR_RATE_LIMITED);
+    }
+
+    #[test]
+    fn test_tdm_disconnect_revives_remaining_dead_player() {
+        let mut r = Room::new();
+        r.init(MODE_TDM, 0, 1000);
+        let p0 = r.connect(1000) as u8;
+        let p1 = r.connect(1010) as u8;
+        let mut buf = [0u8; 4096];
+        {
+            let mut ow = OutWriter::new(&mut buf);
+            r.handle_message(p0, &mk_join(0, 1, b"Alpha"), 1020, &mut ow);
+            r.handle_message(p1, &mk_join(0, 1, b"Bravo"), 1030, &mut ow);
+        }
+        assert_eq!(r.phase, PHASE_PLAYING);
+        // Simulate p1 killed by p0
+        r.players[p1 as usize].alive = false;
+        r.players[p1 as usize].hp = 0;
+        r.players[p1 as usize].flags = 0;
+        // Winner disconnects: remaining dead player MUST immediately respawn in WAITING
+        {
+            let mut ow = OutWriter::new(&mut buf);
+            r.disconnect(p0, 2000, &mut ow);
+        }
+        assert_eq!(r.phase, PHASE_WAITING);
+        assert!(r.players[p1 as usize].alive);
+        assert_eq!(r.players[p1 as usize].hp, 100);
+    }
+
+    #[test]
+    fn test_tdm_kill_in_waiting_still_respawns() {
+        let mut r = Room::new();
+        r.init(MODE_TDM, 0, 1000);
+        let p0 = r.connect(1000) as u8;
+        let p1 = r.connect(1010) as u8;
+        let mut buf = [0u8; 4096];
+        {
+            let mut ow = OutWriter::new(&mut buf);
+            r.handle_message(p0, &mk_join(0, 1, b"Alpha"), 1020, &mut ow);
+            r.handle_message(p1, &mk_join(0, 1, b"Bravo"), 1030, &mut ow);
+        }
+        // Force stale PHASE_WAITING while both are connected and alive
+        r.phase = PHASE_WAITING;
+        r.players[p1 as usize].x = r.players[p0 as usize].x + 2.0;
+        r.players[p1 as usize].y = r.players[p0 as usize].y;
+        r.players[p1 as usize].z = r.players[p0 as usize].z;
+        r.players[p1 as usize].hp = 10;
+        {
+            let mut ow = OutWriter::new(&mut buf);
+            r.handle_message(p0, &mk_hit(p1, 0, true, 2.0, 1), 2000, &mut ow);
+        }
+        assert!(!r.players[p1 as usize].alive);
+        assert_eq!(r.phase, PHASE_ROUND_END);
+        assert!(r.needs_short_alarm());
+        {
+            let mut ow = OutWriter::new(&mut buf);
+            r.tick(2000 + ROUND_END_MS + 50, &mut ow);
+        }
+        assert!(r.players[p1 as usize].alive);
+        assert_eq!(r.phase, PHASE_PLAYING);
     }
 }

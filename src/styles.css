@@ -65,6 +65,11 @@ html, body {
   accent-color: var(--vf-amber-500);
 }
 
+.screen-overlay,
+.panel-card {
+  touch-action: pan-y;
+}
+
 /* Allow text selection inside inputs and code previews */
 input, select, textarea, pre, code {
   user-select: text;
@@ -760,13 +765,16 @@ button, input, select, textarea {
 }
 
 .check-row label {
+  flex: 1;
+  padding: 4px 0;
   cursor: pointer;
   color: var(--vf-sand-100);
 }
 
 .check-row input[type="checkbox"] {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
